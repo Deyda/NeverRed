@@ -8,7 +8,7 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.10.97
+  Version:          2.11.03
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
@@ -285,6 +285,8 @@ the script checks the version number and will update the package.
   2026-09-07        Error Correction
   2026-09-17        Correction Update Function
   2026-10-06        Correction Update Evergreen Module Function
+  2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
+  2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection
 
 .PARAMETER ESfile
 
@@ -385,24 +387,36 @@ function Show-OpenFileDialog {
 Function Install-MSI {
     [CmdletBinding()]
     Param (
-        [Parameter(Mandatory=$true)]
-        $msiFile, 
-        $Arguments
+        [Parameter(Mandatory=$true)][string]$msiFile,
+        [Parameter(Mandatory=$true)][string[]]$Arguments
     )
-    If (!(Test-Path $msiFile)) {
-        Write-Host -ForegroundColor Red "Path to MSI file ($msiFile) is invalid. Please check name and path"
+
+    if (-not (Test-Path -LiteralPath $msiFile -PathType Leaf)) {
+        throw "Path to MSI file is invalid: $msiFile"
     }
-    $inst = $process = Start-Process -FilePath msiexec.exe -ArgumentList $Arguments -NoNewWindow -PassThru
-    If ($inst) {
-            Wait-Process -InputObject $inst
+    $signature = Get-AuthenticodeSignature -FilePath $msiFile
+    if ($signature.Status -eq 'Valid') {
+        DS_WriteLog 'S' "Authenticode signature valid: $($signature.SignerCertificate.Subject)" $LogFile
+    } elseif ($signature.Status -eq 'NotSigned') {
+        DS_WriteLog 'W' "Installer is unsigned; signature could not be verified: $msiFile" $LogFile
+    } else {
+        throw "Installer signature validation failed with status $($signature.Status) for $msiFile"
     }
-    If ($process.ExitCode -eq 0) {
+
+    $process = Start-Process -FilePath 'msiexec.exe' -ArgumentList $Arguments -NoNewWindow -PassThru -Wait -ErrorAction Stop
+    $successCodes = @(0, 1641, 3010)
+    if ($process.ExitCode -notin $successCodes) {
+        throw "Installation of $Product failed with exit code $($process.ExitCode) for file $msiFile"
+    }
+
+    $script:LastMsiExitCode = $process.ExitCode
+    if ($process.ExitCode -in @(1641, 3010)) {
+        Write-Host -ForegroundColor Yellow "Installation of $Product completed; restart required (exit code $($process.ExitCode))."
+    }
+    else {
         Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-        DS_WriteLog "I" "Installation $Product finished!" $LogFile
     }
-    Else {
-        Write-Host -ForegroundColor Red "Error installing $Product (Exit Code $($process.ExitCode) for file $($msifile))"
-    }
+    DS_WriteLog 'I' "Installation $Product finished (exit code $($process.ExitCode))." $LogFile
 }
 
 # Global web request settings and wrapper
@@ -519,7 +533,8 @@ Function Get-Download {
         $fileD="$Source",
         [switch]$includeStats,
         [int]$TimeoutSec = 120,
-        [int]$RetryCount = 2
+        [int]$RetryCount = 2,
+        [switch]$UseDefaultCredentials
     )
     $destination = Join-Path $destinationFolder $fileD
     $start = Get-Date
@@ -534,7 +549,7 @@ Function Get-Download {
         $fileStream = $null
         try {
             $request = [System.Net.HttpWebRequest]::Create($url)
-            $request.UseDefaultCredentials = $true
+            $request.UseDefaultCredentials = $UseDefaultCredentials.IsPresent
             $request.AllowAutoRedirect = $true
             $request.Timeout = $TimeoutSec * 1000
             $request.ReadWriteTimeout = $TimeoutSec * 1000
@@ -578,8 +593,163 @@ Function Get-Download {
         $DownloadStat = [PSCustomObject]@{TotalSize=$totalSize;Time=$elapsed}
         Write-Information $DownloadStat
     }
+    $extension = [IO.Path]::GetExtension($destination)
+    if ($extension -in @('.exe', '.msi', '.msp')) {
+        $signature = Get-AuthenticodeSignature -FilePath $destination
+        if ($signature.Status -eq 'Valid') {
+            DS_WriteLog 'S' "Authenticode signature valid: $($signature.SignerCertificate.Subject)" $LogFile
+        }
+        elseif ($signature.Status -eq 'NotSigned') {
+            DS_WriteLog 'W' "Installer is unsigned; signature could not be verified: $destination" $LogFile
+        }
+        else {
+            Remove-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue
+            throw "Installer signature validation failed with status '$($signature.Status)' for '$destination'."
+        }
+    }
+    Complete-PendingDownloadVersion -DestinationFolder $destinationFolder -DownloadedFile $destination
     Get-Item $destination | Unblock-File
 }
+Function Set-DownloadedVersion {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)][string]$VersionPath,
+        [Parameter(Mandatory=$true)][string]$Version,
+        [Parameter(Mandatory=$true)][string]$DownloadedFile
+    )
+
+    if (-not (Test-Path -LiteralPath $DownloadedFile -PathType Leaf)) {
+        throw "Download did not produce the expected file: $DownloadedFile"
+    }
+    $download = Get-Item -LiteralPath $DownloadedFile -ErrorAction Stop
+    if ($download.Length -le 0) {
+        throw "Downloaded file is empty; version was not updated: $DownloadedFile"
+    }
+
+    $versionDirectory = Split-Path -Parent $VersionPath
+    if (-not (Test-Path -LiteralPath $versionDirectory -PathType Container)) {
+        New-Item -Path $versionDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+    }
+    $temporaryPath = "$VersionPath.$PID.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        Set-Content -LiteralPath $temporaryPath -Value $Version -Encoding UTF8 -ErrorAction Stop
+        Move-Item -LiteralPath $temporaryPath -Destination $VersionPath -Force -ErrorAction Stop
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryPath) {
+            Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+
+Function Register-PendingDownloadVersion {
+    Param (
+        [Parameter(Mandatory=$true)][string]$VersionPath,
+        [Parameter(Mandatory=$true)][string]$Version
+    )
+
+    if (-not $Script:PendingDownloadVersions) { $Script:PendingDownloadVersions = @{} }
+    $normalizedVersionPath = [System.IO.Path]::GetFullPath($VersionPath)
+    $Script:PendingDownloadVersions[$normalizedVersionPath] = $Version
+}
+
+Function Complete-PendingDownloadVersion {
+    Param (
+        [Parameter(Mandatory=$true)][string]$DestinationFolder,
+        [Parameter(Mandatory=$true)][string]$DownloadedFile
+    )
+
+    if (-not $Script:PendingDownloadVersions) { return }
+    $normalizedDestination = [System.IO.Path]::GetFullPath($DestinationFolder).TrimEnd('\','/')
+    foreach ($pendingPath in @($Script:PendingDownloadVersions.Keys)) {
+        $pendingDirectory = [System.IO.Path]::GetDirectoryName($pendingPath).TrimEnd('\','/')
+        if ([string]::Equals($normalizedDestination, $pendingDirectory, [System.StringComparison]::OrdinalIgnoreCase)) {
+            if ($pendingDirectory -match '\\Microsoft 365 Apps\\' -and [System.IO.Path]::GetFileName($DownloadedFile) -ieq 'setup.exe') { continue }
+            $pendingVersion = $Script:PendingDownloadVersions[$pendingPath]
+            try { Set-DownloadedVersion -VersionPath $pendingPath -Version $pendingVersion -DownloadedFile $DownloadedFile }
+            finally { $Script:PendingDownloadVersions.Remove($pendingPath) }
+        }
+    }
+}
+
+Function Get-OfficePayloadInfo {
+    Param (
+        [Parameter(Mandatory=$true)][string]$DataPath
+    )
+
+    $payloadDirectories = Get-ChildItem -LiteralPath $DataPath -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d+(\.\d+){3}$' } | ForEach-Object {
+        try { [PSCustomObject]@{ Directory = $_; Version = [version]$_.Name } } catch { }
+    } | Sort-Object -Property Version -Descending
+    $latestPayload = $payloadDirectories | Select-Object -First 1
+    if (-not $latestPayload) { throw "No Office CDN version directory was found under $DataPath" }
+    $payloadFile = Get-ChildItem -LiteralPath $latestPayload.Directory.FullName -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 } | Select-Object -First 1
+    if (-not $payloadFile) { throw "The Office CDN version directory is empty: $($latestPayload.Directory.FullName)" }
+    [PSCustomObject]@{ Version = $latestPayload.Directory.Name; File = $payloadFile.FullName }
+}
+
+
+Function Invoke-OfficeProcess {
+    Param (
+        [Parameter(Mandatory=$true)][string]$FilePath,
+        [Parameter(Mandatory=$true)][string[]]$ArgumentList,
+        [Parameter(Mandatory=$true)][string]$WorkingDirectory
+    )
+
+    $officeProcess = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru -ErrorAction Stop
+    # Wait only for setup.exe. Start-Process -Wait also follows Office surrogate child processes on some builds.
+    $officeProcess.WaitForExit()
+    if ($officeProcess.ExitCode -ne 0) {
+        throw "Office Deployment Tool failed with exit code $($officeProcess.ExitCode)."
+    }
+    return $officeProcess
+}
+
+
+Function Test-OfficeConfigurationXml {
+    Param ([Parameter(Mandatory=$true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Office configuration XML not found: $Path" }
+    try { [xml]$configuration = [System.IO.File]::ReadAllText($Path) }
+    catch { throw "Office configuration XML is invalid: $($_.Exception.Message)" }
+    if ($configuration.DocumentElement.LocalName -ne 'Configuration') { throw "Office configuration XML must have a Configuration root element: $Path" }
+    return $configuration
+}
+
+
+Function Install-TeamsAppx {
+    Param (
+        [Parameter(Mandatory=$true)][string]$OperatingSystem,
+        [Parameter(Mandatory=$true)][string]$PackagePath,
+        [Parameter(Mandatory=$true)][string]$BootstrapperPath,
+        [Parameter(Mandatory=$true)][string]$ExpectedVersion
+    )
+    if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) { throw "Teams MSIX package not found: $PackagePath" }
+    if ($OperatingSystem -like '*Windows Server 2019*' -or $OperatingSystem -like '*Windows 10*') {
+        $dism = Start-Process -FilePath 'DISM.exe' -ArgumentList @('/Online','/Add-ProvisionedAppxPackage',"/PackagePath:`"$PackagePath`"",'/SkipLicense') -Wait -NoNewWindow -PassThru -ErrorAction Stop
+        if ($dism.ExitCode -ne 0) { throw "DISM provisioning failed with exit code $($dism.ExitCode)." }
+    } elseif ($OperatingSystem -like '*Windows Server 2022*' -or $OperatingSystem -like '*Windows Server 2025*' -or $OperatingSystem -like '*Windows 11*') {
+        if (-not (Test-Path -LiteralPath $BootstrapperPath -PathType Leaf)) { throw "Teams bootstrapper not found: $BootstrapperPath" }
+        & $BootstrapperPath -p -o $PackagePath *> $null
+        $bootstrapperExitCode = $LASTEXITCODE
+        if ($bootstrapperExitCode -ne 0) { throw "Teams bootstrapper failed with exit code $bootstrapperExitCode." }
+    } else { throw "Teams 2 installation is not supported on $OperatingSystem." }
+
+    Add-AppxPackage -MainPackage 'MSTeams_8wekyb3d8bbwe' -RegisterByFamilyName -ErrorAction Stop
+    $expected = [version]$ExpectedVersion
+    $installed = @(Get-AppxPackage -AllUsers -Name MSTeams -ErrorAction SilentlyContinue | Where-Object { $_.Version -ge $expected })
+    $provisioned = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*MSTeams*' -and ([version]$_.Version -ge $expected) })
+    if ($installed.Count -eq 0 -and $provisioned.Count -eq 0) { throw "Teams package version $ExpectedVersion was not found after installation." }
+}
+
+
+Function Remove-PendingDownloadVersion {
+    Param ([Parameter(Mandatory=$true)][string]$VersionPath)
+    if ($Script:PendingDownloadVersions) {
+        $normalizedVersionPath = [System.IO.Path]::GetFullPath($VersionPath)
+        $Script:PendingDownloadVersions.Remove($normalizedVersionPath)
+    }
+}
+
 Filter Get-FileSize {
 	"{0:N2} {1}" -f $(
 	If ($_ -lt 1kb) { $_, 'Bytes' }
@@ -591,46 +761,97 @@ Filter Get-FileSize {
 	)
 }
 
+# Function Microsoft Edge installed version detection
+#========================================================================================================================================
+Function Get-MicrosoftEdgeInstalledVersion {
+    [OutputType([string])]
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory = $true)]
+        [ValidateSet("Stable", "Beta", "Dev")]
+        [string]$Channel
+    )
+
+    $EdgeChannelInfo = switch ($Channel) {
+        "Stable" { [PSCustomObject]@{ DisplayName = "Microsoft Edge"; Folder = "Edge"; AppGuid = "{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}" } }
+        "Beta"   { [PSCustomObject]@{ DisplayName = "Microsoft Edge Beta"; Folder = "Edge Beta"; AppGuid = "{2CD8A007-E189-409D-A2C8-9AF4EF3C72AA}" } }
+        "Dev"    { [PSCustomObject]@{ DisplayName = "Microsoft Edge Dev"; Folder = "Edge Dev"; AppGuid = "{0D50BFEC-CD6A-4F9A-964C-C7416E3ACB10}" } }
+    }
+
+    # Edge Update registration is the preferred source, including per-user installations.
+    $EdgeUpdateRoots = @(
+        "HKLM:\SOFTWARE",
+        "HKLM:\SOFTWARE\WOW6432Node",
+        "HKCU:\Software"
+    )
+    foreach ($EdgeUpdateRoot in $EdgeUpdateRoots) {
+        $EdgeUpdatePath = Join-Path $EdgeUpdateRoot "Microsoft\EdgeUpdate\Clients\$($EdgeChannelInfo.AppGuid)"
+        $EdgeUpdateVersion = (Get-ItemProperty -Path $EdgeUpdatePath -Name pv -ErrorAction SilentlyContinue).pv
+        if ($EdgeUpdateVersion -match '^\d+(\.\d+){1,3}$' -and $EdgeUpdateVersion -ne "0.0.0.0") {
+            return [string]$EdgeUpdateVersion
+        }
+    }
+
+    # Fall back to the Add/Remove Programs entries in machine and user registry hives.
+    $UninstallPaths = @(
+        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    )
+    foreach ($UninstallPath in $UninstallPaths) {
+        $EdgeRegistration = Get-ItemProperty -Path $UninstallPath -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $EdgeChannelInfo.DisplayName } | Select-Object -First 1
+        if ($EdgeRegistration.DisplayVersion -match '^\d+(\.\d+){1,3}$') {
+            return [string]$EdgeRegistration.DisplayVersion
+        }
+    }
+
+    # Last fallback: read the browser executable version from standard machine and user paths.
+    $ProgramFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+    $ProgramFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+    $EdgeBaseRoots = @($ProgramFilesX86, $ProgramFiles, $env:LOCALAPPDATA) | Where-Object { $_ }
+    $EdgeExecutablePaths = foreach ($EdgeBaseRoot in $EdgeBaseRoots) {
+        Join-Path $EdgeBaseRoot "Microsoft\$($EdgeChannelInfo.Folder)\Application\msedge.exe"
+    }
+    foreach ($EdgeExecutablePath in $EdgeExecutablePaths) {
+        if (Test-Path -LiteralPath $EdgeExecutablePath -PathType Leaf) {
+            $FileVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($EdgeExecutablePath).ProductVersion
+            $VersionMatch = [regex]::Match([string]$FileVersion, '\d+(\.\d+){1,3}')
+            if ($VersionMatch.Success) {
+                return $VersionMatch.Value
+            }
+        }
+    }
+
+    return $null
+}
 # Function 7-Zip Download
 #========================================================================================================================================
 Function Get-7-Zip {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-        $url = "https://www.7-zip.org/"
-    Try {
-        $webRequest = Invoke-WebRequest -UseBasicParsing -Uri $url -ErrorAction SilentlyContinue
-    }
-    Catch {
-        Throw "Failed to connect to URL: $url with error $_."
-        Break
-    }
-    Finally {
-        $regexAppVersion = 'Download 7-Zip .* for Windows'
-        $webVersion7Z = $webRequest.RawContent | Select-String -Pattern $regexAppVersion -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $webSplit = $webVersion7Z.Split(" ")
-        $Version = $webSplit[2]
-        $VersionSplit = $webSplit[2]
-        $appVersion = $VersionSplit.Replace('.','')
-        $x64 = "https://www.7-zip.org/a/7z" + "$appVersion" + "-x64.exe"
-        $x32 = "https://www.7-zip.org/a/7z" + "$appVersion" + ".exe"
 
-
-        $PSObjectx32 = [PSCustomObject] @{
-        Version      = $Version
-        Architecture = "x86"
-        URI          = $x32
+    $releaseUrl = "https://api.github.com/repos/ip7z/7zip/releases/latest"
+    try {
+        $releaseResponse = Invoke-WebRequest -UseBasicParsing -Uri $releaseUrl -ErrorAction Stop
+        $release = $releaseResponse.Content | ConvertFrom-Json -ErrorAction Stop
+        $Version = [string]$release.tag_name
+        if (-not $Version -or $Version -notmatch '^\d{2}\.\d{2}$') {
+            throw "Unexpected 7-Zip release tag received from GitHub: $Version"
         }
+        $appVersion = $Version.Replace('.','')
+        $releaseBase = "https://github.com/ip7z/7zip/releases/download/$Version"
+        $x64 = "$releaseBase/7z$appVersion-x64.exe"
+        $x32 = "$releaseBase/7z$appVersion.exe"
 
-        $PSObjectx64 = [PSCustomObject] @{
-        Version      = $Version
-        Architecture = "x64"
-        URI          = $x64
-        }
-        Write-Output -InputObject $PSObjectx32
-        Write-Output -InputObject $PSObjectx64
+        [PSCustomObject]@{ Version = $Version; Architecture = "x86"; URI = $x32 }
+        [PSCustomObject]@{ Version = $Version; Architecture = "x64"; URI = $x64 }
+    }
+    catch {
+        throw "Failed to retrieve the latest 7-Zip release from GitHub ($releaseUrl): $($_.Exception.Message)"
     }
 }
+
 
 # Function Screenpresso Download
 #========================================================================================================================================
@@ -780,7 +1001,8 @@ Function Get-IrfanView {
         Break
     }
     Finally {
-        $m = $web.ToString() -split "[`r`n]" | Select-String "Version" | Select-Object -First 1
+        $m = $web.ToString() -split "[
+]" | Select-String "Version" | Select-Object -First 1
         $m = $m -replace "<((?!@).)*?>"
         $m = $m.Replace(' ','')
         $Version = $m -replace "Version"
@@ -3790,65 +4012,42 @@ Function Get-MicrosoftSysInternals {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-        $url = "https://learn.microsoft.com/de-de/sysinternals/downloads/sysinternals-suite"
-    Try {
-        $webRequest = Invoke-WebRequest -UseBasicParsing -Uri $url -ErrorAction SilentlyContinue
-    }
-    Catch {
-        Throw "Failed to connect to URL: $url with error $_."
-        Break
-    }
-    Finally {
-        # Download URL extrahieren
-        $regexDownload = 'https:\/\/download\.sysinternals\.com\/files\/[^"]+\.zip'
-        $downloadUrl = $webRequest.RawContent |
-            Select-String -Pattern $regexDownload -AllMatches |
-            ForEach-Object { $_.Matches.Value } |
-            Select-Object -First 1
 
-        # Datum extrahieren
-        $regexDate = 'Aktualisiert:\s*([0-9]{1,2})\.\s+(\w+)\s+([0-9]{4})'
-        $dateMatch = $webRequest.RawContent |
-            Select-String -Pattern $regexDate -AllMatches |
-            ForEach-Object { $_.Matches } |
-            Select-Object -First 1
+    $url = "https://learn.microsoft.com/en-us/sysinternals/downloads/sysinternals-suite"
+    try {
+        $webRequest = Invoke-WebRequest -UseBasicParsing -Uri $url -ErrorAction Stop
+        $page = [string]$webRequest.Content
+        $updatedDate = $null
 
-        if ($dateMatch) {
-
-            $day = "{0:D2}" -f [int]$dateMatch.Groups[1].Value
-            $monthName = $dateMatch.Groups[2].Value.ToLower()
-            $year = $dateMatch.Groups[3].Value
-
-            $months = @{
-                "januar"   = "01"
-                "februar"  = "02"
-                "märz"     = "03"
-                "april"    = "04"
-                "mai"      = "05"
-                "juni"     = "06"
-                "juli"     = "07"
-                "august"   = "08"
-                "september"= "09"
-                "oktober"  = "10"
-                "november" = "11"
-                "dezember" = "12"
+        # Microsoft Learn has used both an explicit Updated label and ms.date metadata.
+        $dateMatch = [regex]::Match($page, '(?i)Updated:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})')
+        if ($dateMatch.Success) {
+            $updatedDate = [datetime]::Parse($dateMatch.Groups[1].Value, [Globalization.CultureInfo]::GetCultureInfo('en-US'))
+        }
+        else {
+            $dateMatch = [regex]::Match($page, '(?i)name=["'']ms\.date["'']\s+content=["''](\d{4}-\d{2}-\d{2})["'']')
+            if (-not $dateMatch.Success) {
+                $dateMatch = [regex]::Match($page, '(?i)content=["''](\d{4}-\d{2}-\d{2})["'']\s+name=["'']ms\.date["'']')
             }
-
-            $month = $months[$monthName]
-
-            $formattedDate = "$year.$month.$day"
+            if ($dateMatch.Success) {
+                $updatedDate = [datetime]::ParseExact($dateMatch.Groups[1].Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+            }
         }
 
-        $PSObject = [PSCustomObject]@{
-            Version = $formattedDate
-            Channel = "Stable"
-            URI     = $downloadUrl
+        if (-not $updatedDate) {
+            throw 'Microsoft Learn returned no recognizable Sysinternals update date.'
         }
 
-        Write-Output -InputObject $PSObject
+        [PSCustomObject]@{
+            Version = $updatedDate.ToString('yyyy.MM.dd', [Globalization.CultureInfo]::InvariantCulture)
+            Channel = 'Stable'
+            URI     = 'https://download.sysinternals.com/files/SysinternalsSuite.zip'
+        }
+    }
+    catch {
+        throw "Failed to retrieve Microsoft Sysinternals version metadata from ${url}: $($_.Exception.Message)"
     }
 }
-
 # Function Filezilla Download
 #========================================================================================================================================
 Function Get-FileZilla {
@@ -4439,7 +4638,8 @@ function Get-CitrixWorkspaceAppCurrentAdmx {
         $ProgressPreference = 'SilentlyContinue'
         $url = 'https://www.citrix.com/downloads/workspace-app/windows/workspace-app-for-windows-latest.html'
         $web = (Invoke-WebRequest -UseDefaultCredentials -Uri $url -UseBasicParsing -DisableKeepAlive).RawContent
-        $str = ($web -split "`r`n" | Select-String -Pattern '_ADMX_')[0].ToString().Trim()
+        $str = ($web -split "
+" | Select-String -Pattern '_ADMX_')[0].ToString().Trim()
         $URI = "https:$(((Select-String '(\/\/)([^\s,]+)(?=")' -Input $str).Matches.Value))"
         $Version = [regex]::Match($web,'(?s)CitrixWorkspace_ADMX_Files\.zip.*?Version:\s*(\d+\.\d+\.\d+\.\d+)').Groups[1].Value
         if ($Version -notcontains '.') { $Version += ".0" }
@@ -4457,7 +4657,8 @@ function Get-CitrixWorkspaceAppLTSRAdmx {
         $ProgressPreference = 'SilentlyContinue'
         $url = "https://www.citrix.com/downloads/workspace-app/workspace-app-for-windows-long-term-service-release/workspace-app-for-windows-1912ltsr.html"
         $web = Invoke-WebRequest -Uri $url -UseBasicParsing -ErrorAction Ignore
-        $str = ($web.Content -split "`r`n" | Select-String -Pattern "_ADMX_")[0].ToString().Trim()
+        $str = ($web.Content -split "
+" | Select-String -Pattern "_ADMX_")[0].ToString().Trim()
         $URI = "https:$(((Select-String '(\/\/)([^\s,]+)(?=")' -Input $str).Matches.Value))"
         $filename = $URI.Split("/")[4].Split('?')[0].Split('_')[4]
         $Version = $filename.Replace(".zip", "") 
@@ -4522,6 +4723,8 @@ Function Test-RegistryValue2 {
 
 # Function Logging
 #========================================================================================================================================
+$script:NeverRedErrorCount = 0
+$script:NeverRedRunId = [guid]::NewGuid().ToString()
 Function DS_WriteLog {
     [CmdletBinding()]
     Param (
@@ -4533,10 +4736,17 @@ Function DS_WriteLog {
     }
     Process {
         $DateTime = (Get-Date -format dd-MM-yyyy) + " " + (Get-Date -format HH:mm:ss)
+        if ($InformationType -ieq "E") { $script:NeverRedErrorCount++ }
         If ( $Text -eq "" ) {
             Add-Content $LogFile -value ("") # Write an empty line
         } Else {
             Add-Content $LogFile -value ($DateTime + " " + $InformationType.ToUpper() + " - " + $Text)
+            if ($LogFile) {
+                try {
+                    $event = [ordered]@{ timestamp=(Get-Date).ToString("o"); runId=$script:NeverRedRunId; level=$InformationType.ToUpper(); product=$Product; version=$Version; computer=$env:COMPUTERNAME; message=$Text }
+                    $event | ConvertTo-Json -Compress | Add-Content -LiteralPath ($LogFile + ".jsonl") -Encoding UTF8 -ErrorAction Stop
+                } catch { Write-Verbose "Structured log write failed: $($_.Exception.Message)" }
+            }
         }
     }
     End {
@@ -4549,14 +4759,26 @@ $ErrorActionPreference = 'SilentlyContinue'
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.10.97"
+$eVersion = "2.11.03"
 $WebVersion = ""
+$RemoteCommitSha = ""
+$RemoteBlobSha = ""
 [bool]$NewerVersion = $false
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$WebResponseVersion = Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/Deyda/NeverRed/master/NeverRed.ps1"
-If ($WebResponseVersion) {
-    $WebVersion = (($WebResponseVersion.tostring() -split "[`r`n]" | select-string "Version:" | Select-Object -First 1) -split ":")[1].Trim()
+try {
+    $headers = @{ "User-Agent" = "NeverRed-Updater"; "Accept" = "application/vnd.github+json" }
+    $commitResponse = Microsoft.PowerShell.Utility\Invoke-RestMethod -Uri "https://api.github.com/repos/Deyda/NeverRed/commits?path=NeverRed.ps1&per_page=1" -Headers $headers -TimeoutSec 30 -ErrorAction Stop
+    $RemoteCommitSha = [string]$commitResponse[0].sha
+    if ($RemoteCommitSha -notmatch "^[a-fA-F0-9]{40}$") { throw "GitHub returned an invalid commit SHA." }
+    $treeResponse = Microsoft.PowerShell.Utility\Invoke-RestMethod -Uri "https://api.github.com/repos/Deyda/NeverRed/git/trees/$RemoteCommitSha?recursive=1" -Headers $headers -TimeoutSec 30 -ErrorAction Stop
+    $scriptBlob = $treeResponse.tree | Where-Object { $_.path -eq "NeverRed.ps1" } | Select-Object -First 1
+    $RemoteBlobSha = [string]$scriptBlob.sha
+    if ($RemoteBlobSha -notmatch "^[a-fA-F0-9]{40}$") { throw "GitHub did not return a valid script blob SHA." }
+    $WebResponseVersion = Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Deyda/NeverRed/$RemoteCommitSha/NeverRed.ps1" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+    $versionLine = ($WebResponseVersion.Content -split "[`r`n]") | Select-String "Version:" | Select-Object -First 1
+    if ($versionLine) { $WebVersion = ($versionLine.Line -split ":",2)[1].Trim() }
 }
+catch { Write-Verbose "NeverRed update check failed: $($_.Exception.Message)" }
 If ($WebVersion -gt $eVersion) {
     $NewerVersion = $true
 }
@@ -4715,7 +4937,9 @@ If (!($NoUpdate)) {
         $UpdateContent = @(
             'param('
             '    [string]$ESfile,'
-            '    [string]$GUIfile'
+            '    [string]$GUIfile,'
+            '    [string]$CommitSha,'
+            '    [string]$ExpectedBlobSha'
             ')'
             ''
             '# NeverRed Self Updater'
@@ -4750,7 +4974,8 @@ If (!($NoUpdate)) {
             'Write-Host "Downloading new NeverRed version..."'
             ''
             'Try {'
-            '    Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Deyda/NeverRed/master/NeverRed.ps1" -OutFile $NeverRedNew -UseBasicParsing -ErrorAction Stop'
+            '    if ($CommitSha -notmatch "^[a-fA-F0-9]{40}$" -or $ExpectedBlobSha -notmatch "^[a-fA-F0-9]{40}$") { Throw "NeverRed update metadata is invalid." }'
+            '    Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Deyda/NeverRed/$CommitSha/NeverRed.ps1" -OutFile $NeverRedNew -UseBasicParsing -ErrorAction Stop'
             '}'
             'Catch {'
             '    Write-Host ""'
@@ -4776,6 +5001,16 @@ If (!($NoUpdate)) {
             ''
             'Write-Host ""'
             'Write-Host "Download successful: $($NewFile.Length) bytes" -ForegroundColor Green'
+            ''
+            '$Bytes = [System.IO.File]::ReadAllBytes($NeverRedNew)'
+            '$Header = [System.Text.Encoding]::ASCII.GetBytes("blob $($Bytes.Length)`0")'
+            '$Payload = New-Object byte[] ($Header.Length + $Bytes.Length)'
+            '[Array]::Copy($Header, 0, $Payload, 0, $Header.Length)'
+            '[Array]::Copy($Bytes, 0, $Payload, $Header.Length, $Bytes.Length)'
+            '$Sha1 = [System.Security.Cryptography.SHA1]::Create()'
+            'try { $ActualBlobSha = ([BitConverter]::ToString($Sha1.ComputeHash($Payload))).Replace("-","").ToLowerInvariant() } finally { $Sha1.Dispose() }'
+            'if ($ActualBlobSha -ne $ExpectedBlobSha.ToLowerInvariant()) { Throw "Downloaded NeverRed file does not match the pinned GitHub blob SHA." }'
+            'Write-Host "GitHub blob SHA verified." -ForegroundColor Green'
             ''
             '# ============================================================================'
             '# Validate PowerShell syntax'
@@ -4808,11 +5043,11 @@ If (!($NoUpdate)) {
             ''
             '# Remove existing NeverRed only if it exists'
             'If (Test-Path -LiteralPath $NeverRedPath -PathType Leaf) {'
-            '    Remove-Item -LiteralPath $NeverRedPath -Force -ErrorAction Stop'
+            '    $BackupPath = "$NeverRedPath.before-update-$((Get-Date).ToString(''yyyyMMdd-HHmmss'')).bak"'
+            '    [System.IO.File]::Replace($NeverRedNew, $NeverRedPath, $BackupPath)'
+            '} else {'
+            '    Move-Item -LiteralPath $NeverRedNew -Destination $NeverRedPath -Force -ErrorAction Stop'
             '}'
-            ''
-            '# Move downloaded version to NeverRed.ps1'
-            'Move-Item -LiteralPath $NeverRedNew -Destination $NeverRedPath -Force -ErrorAction Stop'
             ''
             '# Verify replacement'
             'If (!(Test-Path -LiteralPath $NeverRedPath -PathType Leaf)) {'
@@ -4864,13 +5099,13 @@ If (!($NoUpdate)) {
 
         If ($ESfile) {
 
-            & $UpdateScript -ESfile $ESfile
+            & $UpdateScript -ESfile $ESfile -CommitSha $RemoteCommitSha -ExpectedBlobSha $RemoteBlobSha
             Break
 
         }
         ElseIf ($GUIfile) {
 
-            & $UpdateScript -GUIfile $GUIfile
+            & $UpdateScript -GUIfile $GUIfile -CommitSha $RemoteCommitSha -ExpectedBlobSha $RemoteBlobSha
             Break
 
         }
@@ -4888,7 +5123,7 @@ If (!($NoUpdate)) {
 
                 Start-Process "https://www.deyda.net/index.php/en/NeverRed/"
 
-                & $UpdateScript
+                & $UpdateScript -CommitSha $RemoteCommitSha -ExpectedBlobSha $RemoteBlobSha
                 Break
             }
         }
@@ -4956,13 +5191,14 @@ $inputXML = @"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:GUI"
         mc:Ignorable="d"
-        Title="NeverRed - Update your Software, the lazy way - Version $eVersion" Height="910" Width="1250"
+        Title="NeverRed - Update your Software, the lazy way - Version $eVersion" Height="930" Width="1250"
         Icon="$PSScriptRoot\shortcut\NeverRed.ico"
         WindowStartupLocation="CenterScreen">
+
     <TabControl Grid.Column="1">
         <TabItem Header="General">
-            <ScrollViewer ScrollViewer.VerticalScrollBarVisibility="Auto">
-                <Grid x:Name="General_Grid" Margin="8,0,0,0" VerticalAlignment="Stretch">
+            <ScrollViewer ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" >
+                <Grid x:Name="General_Grid" Margin="0" VerticalAlignment="Stretch" HorizontalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="455" />
                         <ColumnDefinition Width="455"/>
@@ -4970,14 +5206,14 @@ $inputXML = @"
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="60"/>
-                        <RowDefinition Height="760"/>
+                        <RowDefinition Height="800"/>
                     </Grid.RowDefinitions>
                     <Image x:Name="Image_Logo" Height="100" Margin="0,3,25,0" HorizontalAlignment="Right" VerticalAlignment="Top" Width="100" Source="$PSScriptRoot\img\Logo_DEYDA.png" Grid.Column="2" Grid.Row="0" Grid.RowSpan="2" ToolTip="www.deyda.net"/>
                     <Label x:Name="Label_SelectMode" Content="Select Mode" HorizontalAlignment="Left" Margin="3,3,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0"/>
                     <CheckBox x:Name="Checkbox_Download" Content="Download" HorizontalAlignment="Left" Margin="12,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0"/>
                     <CheckBox x:Name="Checkbox_Install" Content="Install" HorizontalAlignment="Left" Margin="100,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0"/>
-                    <Label x:Name="Label_SelectLanguage" Content="Select Language" HorizontalAlignment="Left" Margin="2,3,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_Language" HorizontalAlignment="Left" Margin="17,30,0,0" VerticalAlignment="Top" SelectedIndex="6" ToolTip="If this is selectable at download!" Grid.Column="1" Grid.Row="0">
+                    <Label x:Name="Label_SelectLanguage" Content="Select Language" HorizontalAlignment="Left" Margin="17,3,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_Language" HorizontalAlignment="Left" Margin="17,30,0,0" VerticalAlignment="Top" Width="110" SelectedIndex="6" ToolTip="If this is selectable at download!" Grid.Column="1" Grid.Row="0">
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
                         <ListBoxItem Content="Croatian"/>
@@ -5005,13 +5241,13 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <Label x:Name="Label_SelectArchitecture" Content="Select Architecture" HorizontalAlignment="Left" Margin="108,3,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0"/>
-                    <ComboBox x:Name="Box_Architecture" HorizontalAlignment="Left" Margin="142,30,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" ToolTip="If this is selectable at download!" Grid.Row="0">
+                    <Label x:Name="Label_SelectArchitecture" Content="Select Architecture" HorizontalAlignment="Left" Margin="140,3,0,0" VerticalAlignment="Top" FontSize="10" Grid.Column="1" Grid.Row="0"/>
+                    <ComboBox x:Name="Box_Architecture" HorizontalAlignment="Left" Margin="140,30,0,0" VerticalAlignment="Top" Width="75" SelectedIndex="0" Grid.Column="1" ToolTip="If this is selectable at download!" Grid.Row="0">
                         <ListBoxItem Content="x64"/>
                         <ListBoxItem Content="x86"/>
                     </ComboBox>
-                    <Label x:Name="Label_SelectInstaller" Content="Select Installer Type" HorizontalAlignment="Left" Margin="222,3,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0"/>
-                    <ComboBox x:Name="Box_Installer" HorizontalAlignment="Left" Margin="227,30,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" ToolTip="If this is different at install!" Grid.Row="0">
+                    <Label x:Name="Label_SelectInstaller" Content="Select Installer Type" HorizontalAlignment="Left" Margin="240,3,0,0" VerticalAlignment="Top" FontSize="10" Grid.Column="1" Grid.Row="0"/>
+                    <ComboBox x:Name="Box_Installer" HorizontalAlignment="Left" Margin="240,30,0,0" VerticalAlignment="Top" Width="150" SelectedIndex="0" Grid.Column="1" ToolTip="If this is different at install!" Grid.Row="0">
                         <ListBoxItem Content="Machine Based"/>
                         <ListBoxItem Content="User Based"/>
                     </ComboBox>
@@ -5054,6 +5290,7 @@ $inputXML = @"
                         <ListBoxItem Content="Current Release"/>
                         <ListBoxItem Content="Long Term Service Release"/>
                     </ComboBox>
+                    
                     <CheckBox x:Name="Checkbox_ControlUpAgent" Content="ControlUp Agent" HorizontalAlignment="Left" Margin="12,270,0,0" VerticalAlignment="Top" Grid.Column="0" ToolTip="Authentication Key can be defined via Detail tab!" Grid.Row="1"/>
                     <CheckBox x:Name="Checkbox_ControlUpConsole" Content="ControlUp Console" HorizontalAlignment="Left" Margin="12,290,0,0" VerticalAlignment="Top" Grid.Column="0" ToolTip="Only Download for Cloud Deployment!" Grid.Row="1"/>
                     <CheckBox x:Name="Checkbox_ControlUpEdgeDX" Content="ControlUp Edge DX Agent Manager" HorizontalAlignment="Left" Margin="12,310,0,0" VerticalAlignment="Top" Grid.Column="0" ToolTip="Device Registration Code and Tenant Name can be defined via Detail tab!" Grid.Row="1"/>
@@ -5257,36 +5494,37 @@ $inputXML = @"
                         <ListBoxItem Content="Citrix HDX Media Plugin"/>
                     </ComboBox>
                     <CheckBox x:Name="Checkbox_SelectAll" Content="Select All" HorizontalAlignment="Left" Margin="12,0,0,120" VerticalAlignment="Bottom" Grid.Column="2" Grid.Row="1"/>
-                    <Button x:Name="Button_Start" Content="Start" Margin="0,0,218,40" VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="75" Grid.Column="2" Grid.Row="1"/>
+                    <Button x:Name="Button_Start" Content="Start" Background="#27864B" BorderBrush="#216E3D" Margin="0,0,218,40" VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="75" Grid.Column="2" Grid.Row="1"><Button.Style><Style TargetType="Button"><Setter Property="Foreground" Value="White"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="Black"/></Trigger></Style.Triggers></Style></Button.Style></Button>
                     <Button x:Name="Button_Cancel" Content="Cancel" Margin="0,0,128,40" VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="75" Grid.Column="2" Grid.Row="1"/>
                     <Button x:Name="Button_Save" Content="Save" Margin="0,0,38,40" VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="75" Grid.Column="2" ToolTip="Save Selected Software in LastSetting.txt or -GUIFile Parameter file" Grid.Row="1"/>
-                    <Label x:Name="Label_author" Content="Manuel Winkel / @deyda84 / Deyda Consulting GmbH / www.deyda.net / 2026 / Version $eVersion" HorizontalAlignment="Right" Margin="0,0,8,-20" VerticalAlignment="Bottom" FontSize="10" Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <Label x:Name="Label_author" Content="Manuel Winkel / @deyda84 / Deyda Consulting GmbH / www.deyda.net / 2026 / Version $eVersion" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Bottom" FontSize="10" Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2"/>
                 </Grid>
             </ScrollViewer>
         </TabItem>
         <TabItem Header="Detail">
-            <ScrollViewer ScrollViewer.VerticalScrollBarVisibility="Auto">
-                <Grid x:Name="Detail_Grid" Margin="8,0,0,0">
+            <ScrollViewer ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" >
+                <Grid x:Name="Detail_Grid" Margin="0" HorizontalAlignment="Center">
+
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="23"/>
-                        <ColumnDefinition Width="380"/>
+                        <ColumnDefinition Width="0"/>
+                        <ColumnDefinition Width="403"/>
                         <ColumnDefinition Width="403"/>
                         <ColumnDefinition Width="404"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="60"/>
-                        <RowDefinition Height="780"/>
+                        <RowDefinition Height="800"/>
                     </Grid.RowDefinitions>
                     <Image x:Name="Image_Logo_Detail" Height="100" Margin="0,3,25,0" HorizontalAlignment="Right" VerticalAlignment="Top" Width="100" Source="$PSScriptRoot\img\Logo_DEYDA.png" Grid.Column="3" Grid.Row="0" Grid.RowSpan="2" ToolTip="www.deyda.net"/>
                     <Label x:Name="Label_OptionalMode" Content="Optional Mode" HorizontalAlignment="Left" Margin="3,3,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="2"/>
-                    <CheckBox x:Name="Checkbox_WhatIf" Content="WhatIf" HorizontalAlignment="Left" Margin="12,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="2"/>
-                    <CheckBox x:Name="Checkbox_Repository" Content="Installer Repository" HorizontalAlignment="Left" Margin="53,34,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0"/>
-                    <CheckBox x:Name="Checkbox_CleanUp" Content="Installer CleanUp" HorizontalAlignment="Left" Margin="182,34,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0"/>
-                    <CheckBox x:Name="Checkbox_CleanUpStartMenu" Content="Start Menu CleanUp" HorizontalAlignment="Left" Margin="299,34,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="0" Grid.ColumnSpan="2"/>
-                    <CheckBox x:Name="Checkbox_Hash" Content="Check Hash" HorizontalAlignment="Left" Margin="54,34,0,0" VerticalAlignment="Top" Grid.Column="2" ToolTip="Only download and/or install, if the hash value is correct." Grid.Row="0"/>
-                    <CheckBox x:Name="Checkbox_NoDesktopIcon" Content="Disable NeverRed Icon" HorizontalAlignment="Left" Margin="152,34,0,0" VerticalAlignment="Top" Grid.Column="2" Grid.Row="0"/>
-                    <CheckBox x:Name="Checkbox_WindowsUpdate" Content="Install Windows Update" HorizontalAlignment="Left" Margin="299,34,0,0" VerticalAlignment="Top" Grid.Column="2" Grid.Row="0" Grid.ColumnSpan="2"/>
-                    <CheckBox x:Name="Checkbox_Download365" Content="Download Office / 365 Direct" HorizontalAlignment="Left" Margin="453,34,0,0" VerticalAlignment="Top" Grid.Column="2" Grid.Row="0" Grid.ColumnSpan="2"/>
+                    <CheckBox x:Name="Checkbox_WhatIf" Content="WhatIf" HorizontalAlignment="Left" Margin="12,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="4"/>
+                    <CheckBox x:Name="Checkbox_Repository" Content="Installer Repository" HorizontalAlignment="Left" Margin="74,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.ColumnSpan="4" Grid.Row="0"/>
+                    <CheckBox x:Name="Checkbox_CleanUp" Content="Installer CleanUp" HorizontalAlignment="Left" Margin="200,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.ColumnSpan="4" Grid.Row="0"/>
+                    <CheckBox x:Name="Checkbox_CleanUpStartMenu" Content="Start Menu CleanUp" HorizontalAlignment="Left" Margin="315,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="4"/>
+                    <CheckBox x:Name="Checkbox_Hash" Content="Check Hash" HorizontalAlignment="Left" Margin="448,34,0,0" VerticalAlignment="Top" Grid.Column="0" ToolTip="Only download and/or install, if the hash value is correct." Grid.ColumnSpan="4" Grid.Row="0"/>
+                    <CheckBox x:Name="Checkbox_NoDesktopIcon" Content="Disable NeverRed Icon" HorizontalAlignment="Left" Margin="535,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.ColumnSpan="4" Grid.Row="0"/>
+                    <CheckBox x:Name="Checkbox_WindowsUpdate" Content="Install Windows Update" HorizontalAlignment="Left" Margin="680,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="4"/>
+                    <CheckBox x:Name="Checkbox_Download365" Content="Download Office / 365 Direct" HorizontalAlignment="Left" Margin="830,34,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="4"/>
                     <Label x:Name="Label_Software_Detail" Content="Select Software" HorizontalAlignment="Left" Margin="3,0,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
                     <Label x:Name="Label_Architecture_Detail" Content="Architecture" HorizontalAlignment="Left" Margin="177,0,0,0" VerticalAlignment="Top" FontSize="10" Grid.Row="1" Grid.Column="1"/>
                     <Label x:Name="Label_Language_Detail" Content="Language" HorizontalAlignment="Left" Margin="249,0,0,0" VerticalAlignment="Top" Grid.Column="1" FontSize="10" Grid.Row="1"/>
@@ -5355,32 +5593,38 @@ $inputXML = @"
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_ControlUpAgent_Detail" Content="ControlUp Agent" HorizontalAlignment="Left" Margin="12,180,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_ControlUpAgent_Architecture" HorizontalAlignment="Left" Margin="194,177,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_CitrixWorkspaceApp_Detail" Content="Citrix Workspace App" HorizontalAlignment="Left" Margin="12,180,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_CitrixWorkspaceApp_Architecture" HorizontalAlignment="Left" Margin="194,177,0,0" VerticalAlignment="Top" Width="90" SelectedIndex="0" Grid.Column="1" Grid.Row="1" ToolTip="- übernimmt die globale Architektur aus General">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_ControlUpEdgeDX_Detail" Content="ControlUp Edge DX Agent Manager" HorizontalAlignment="Left" Margin="12,205,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_ControlUpEdgeDX_Installer" HorizontalAlignment="Left" Margin="330,202,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_ControlUpAgent_Detail" Content="ControlUp Agent" HorizontalAlignment="Left" Margin="12,205,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_ControlUpAgent_Architecture" HorizontalAlignment="Left" Margin="194,202,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                        <ListBoxItem Content="-"/>
+                        <ListBoxItem Content="x86"/>
+                        <ListBoxItem Content="x64"/>
+                    </ComboBox>
+                    <CheckBox x:Name="Checkbox_ControlUpEdgeDX_Detail" Content="ControlUp Edge DX Agent Manager" HorizontalAlignment="Left" Margin="12,230,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_ControlUpEdgeDX_Installer" HorizontalAlignment="Left" Margin="330,227,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="FatClient"/>
                         <ListBoxItem Content="VDI"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_deviceTRUST_Detail" Content="deviceTRUST" HorizontalAlignment="Left" Margin="12,230,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_deviceTRUST_Architecture" HorizontalAlignment="Left" Margin="194,227,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_deviceTRUST_Detail" Content="deviceTRUST" HorizontalAlignment="Left" Margin="12,255,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_deviceTRUST_Architecture" HorizontalAlignment="Left" Margin="194,252,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_Ditto_Detail" Content="Ditto" HorizontalAlignment="Left" Margin="12,255,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_Ditto_Architecture" HorizontalAlignment="Left" Margin="194,252,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_Ditto_Detail" Content="Ditto" HorizontalAlignment="Left" Margin="12,280,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_Ditto_Architecture" HorizontalAlignment="Left" Margin="194,277,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_FoxitPDFEditor_Detail" Content="Foxit PDF Editor" HorizontalAlignment="Left" Margin="12,280,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_FoxitPDFEditor_Language" HorizontalAlignment="Left" Margin="260,277,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_FoxitPDFEditor_Detail" Content="Foxit PDF Editor" HorizontalAlignment="Left" Margin="12,305,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_FoxitPDFEditor_Language" HorizontalAlignment="Left" Margin="260,302,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Danish"/>
                         <ListBoxItem Content="Dutch"/>
@@ -5396,8 +5640,8 @@ $inputXML = @"
                         <ListBoxItem Content="Spanish"/>
                         <ListBoxItem Content="Swedish"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_FoxitReader_Detail" Content="Foxit Reader" HorizontalAlignment="Left" Margin="12,305,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_FoxitReader_Language" HorizontalAlignment="Left" Margin="260,302,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_FoxitReader_Detail" Content="Foxit Reader" HorizontalAlignment="Left" Margin="12,330,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_FoxitReader_Language" HorizontalAlignment="Left" Margin="260,327,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Chinese"/>
                         <ListBoxItem Content="Danish"/>
@@ -5417,31 +5661,31 @@ $inputXML = @"
                         <ListBoxItem Content="Swedish"/>
                         <ListBoxItem Content="Taiwanese"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_GitForWindows_Detail" Content="Git for Windows" HorizontalAlignment="Left" Margin="12,330,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_GitForWindows_Architecture" HorizontalAlignment="Left" Margin="194,327,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_GitForWindows_Detail" Content="Git for Windows" HorizontalAlignment="Left" Margin="12,355,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_GitForWindows_Architecture" HorizontalAlignment="Left" Margin="194,352,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_GoogleChrome_Detail" Content="Google Chrome" HorizontalAlignment="Left" Margin="12,355,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_GoogleChrome_Architecture" HorizontalAlignment="Left" Margin="194,352,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_GoogleChrome_Detail" Content="Google Chrome" HorizontalAlignment="Left" Margin="12,380,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_GoogleChrome_Architecture" HorizontalAlignment="Left" Margin="194,377,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_ImageGlass_Detail" Content="ImageGlass" HorizontalAlignment="Left" Margin="12,380,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_ImageGlass_Architecture" HorizontalAlignment="Left" Margin="194,377,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_ImageGlass_Detail" Content="ImageGlass" HorizontalAlignment="Left" Margin="12,405,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_ImageGlass_Architecture" HorizontalAlignment="Left" Margin="194,402,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_IrfanView_Detail" Content="IrfanView" HorizontalAlignment="Left" Margin="12,405,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_IrfanView_Architecture" HorizontalAlignment="Left" Margin="194,402,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_IrfanView_Detail" Content="IrfanView" HorizontalAlignment="Left" Margin="12,430,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_IrfanView_Architecture" HorizontalAlignment="Left" Margin="194,427,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <ComboBox x:Name="Box_IrfanView_Language" HorizontalAlignment="Left" Margin="260,402,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <ComboBox x:Name="Box_IrfanView_Language" HorizontalAlignment="Left" Margin="260,427,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5468,8 +5712,8 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_KeePass_Detail" Content="KeePass" HorizontalAlignment="Left" Margin="12,430,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_KeePass_Language" HorizontalAlignment="Left" Margin="260,427,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_KeePass_Detail" Content="KeePass" HorizontalAlignment="Left" Margin="12,455,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_KeePass_Language" HorizontalAlignment="Left" Margin="260,452,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5498,25 +5742,25 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_LogMeInGoToMeeting_Detail" Content="LogMeIn GoToMeeting" HorizontalAlignment="Left" Margin="12,455,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_LogMeInGoToMeeting_Installer" HorizontalAlignment="Left" Margin="330,452,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_LogMeInGoToMeeting_Detail" Content="LogMeIn GoToMeeting" HorizontalAlignment="Left" Margin="12,480,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_LogMeInGoToMeeting_Installer" HorizontalAlignment="Left" Margin="330,477,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="XenApp"/>
                         <ListBoxItem Content="FatClient"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSDotNetFramework_Detail" Content="Microsoft .Net Framework" HorizontalAlignment="Left" Margin="12,480,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSDotNetFramework_Architecture" HorizontalAlignment="Left" Margin="194,477,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSDotNetFramework_Detail" Content="Microsoft .Net Framework" HorizontalAlignment="Left" Margin="12,505,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSDotNetFramework_Architecture" HorizontalAlignment="Left" Margin="194,502,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MS365Apps_Detail" Content="Microsoft 365 Apps" HorizontalAlignment="Left" Margin="12,505,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MS365Apps_Architecture" HorizontalAlignment="Left" Margin="194,502,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MS365Apps_Detail" Content="Microsoft 365 Apps" HorizontalAlignment="Left" Margin="12,530,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MS365Apps_Architecture" HorizontalAlignment="Left" Margin="194,527,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <ComboBox x:Name="Box_MS365Apps_Language" HorizontalAlignment="Left" Margin="260,502,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <ComboBox x:Name="Box_MS365Apps_Language" HorizontalAlignment="Left" Margin="260,527,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5545,13 +5789,13 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <ComboBox x:Name="Box_MS365Apps_Installer" HorizontalAlignment="Left" Margin="330,502,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <ComboBox x:Name="Box_MS365Apps_Installer" HorizontalAlignment="Left" Margin="330,527,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Machine Based"/>
                         <ListBoxItem Content="User Based"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MS365Apps_Visio_Detail" Content="     + Microsoft Visio" HorizontalAlignment="Left" Margin="12,530,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MS365Apps_Visio_Language" HorizontalAlignment="Left" Margin="260,527,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MS365Apps_Visio_Detail" Content="     + Microsoft Visio" HorizontalAlignment="Left" Margin="12,555,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MS365Apps_Visio_Language" HorizontalAlignment="Left" Margin="260,552,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5580,8 +5824,8 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MS365Apps_Project_Detail" Content="     + Microsoft Project" HorizontalAlignment="Left" Margin="12,555,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MS365Apps_Project_Language" HorizontalAlignment="Left" Margin="260,552,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MS365Apps_Project_Detail" Content="     + Microsoft Project" HorizontalAlignment="Left" Margin="12,580,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MS365Apps_Project_Language" HorizontalAlignment="Left" Margin="260,577,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5610,49 +5854,49 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSWindowsApp_Detail" Content="Microsoft Windows App" HorizontalAlignment="Left" Margin="12,580,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSWindowsApp_Architecture" HorizontalAlignment="Left" Margin="194,577,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSWindowsApp_Detail" Content="Microsoft Windows App" HorizontalAlignment="Left" Margin="12,605,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSWindowsApp_Architecture" HorizontalAlignment="Left" Margin="194,602,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSAzureDataStudio_Detail" Content="Microsoft Azure Data Studio" HorizontalAlignment="Left" Margin="12,605,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSAzureDataStudio_Architecture" HorizontalAlignment="Left" Margin="194,602,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSAzureDataStudio_Detail" Content="Microsoft Azure Data Studio" HorizontalAlignment="Left" Margin="12,630,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSAzureDataStudio_Architecture" HorizontalAlignment="Left" Margin="194,627,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <ComboBox x:Name="Box_MSAzureDataStudio_Installer" HorizontalAlignment="Left" Margin="330,602,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <ComboBox x:Name="Box_MSAzureDataStudio_Installer" HorizontalAlignment="Left" Margin="330,627,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Machine Based"/>
                         <ListBoxItem Content="User Based"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSEdge_Detail" Content="Microsoft Edge" HorizontalAlignment="Left" Margin="12,630,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSEdge_Architecture" HorizontalAlignment="Left" Margin="194,627,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSEdge_Detail" Content="Microsoft Edge" HorizontalAlignment="Left" Margin="12,655,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSEdge_Architecture" HorizontalAlignment="Left" Margin="194,652,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSEdge_Force_Detail" Content="Force" HorizontalAlignment="Left" Margin="330,630,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
-                    <CheckBox x:Name="Checkbox_MSEdgeWebView2_Detail" Content="Microsoft Edge WebView2" HorizontalAlignment="Left" Margin="12,655,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSEdgeWebView2_Architecture" HorizontalAlignment="Left" Margin="194,652,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSEdge_Force_Detail" Content="Force" HorizontalAlignment="Left" Margin="330,655,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
+                    <CheckBox x:Name="Checkbox_MSEdgeWebView2_Detail" Content="Microsoft Edge WebView2" HorizontalAlignment="Left" Margin="12,680,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSEdgeWebView2_Architecture" HorizontalAlignment="Left" Margin="194,677,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSFSLogix_Detail" Content="Microsoft FSLogix" HorizontalAlignment="Left" Margin="12,680,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSFSLogix_Architecture" HorizontalAlignment="Left" Margin="194,677,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSFSLogix_Detail" Content="Microsoft FSLogix" HorizontalAlignment="Left" Margin="12,705,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSFSLogix_Architecture" HorizontalAlignment="Left" Margin="194,702,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSOffice_Detail" Content="Microsoft Office" HorizontalAlignment="Left" Margin="12,705,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSOffice_Architecture" HorizontalAlignment="Left" Margin="194,702,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSOffice_Detail" Content="Microsoft Office" HorizontalAlignment="Left" Margin="12,730,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSOffice_Architecture" HorizontalAlignment="Left" Margin="194,727,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <ComboBox x:Name="Box_MSOffice_Language" HorizontalAlignment="Left" Margin="260,702,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <ComboBox x:Name="Box_MSOffice_Language" HorizontalAlignment="Left" Margin="260,727,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5681,8 +5925,8 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSOffice_Visio_Detail" Content="     + Microsoft Visio" HorizontalAlignment="Left" Margin="12,730,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSOffice_Visio_Language" HorizontalAlignment="Left" Margin="260,727,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSOffice_Visio_Detail" Content="     + Microsoft Visio" HorizontalAlignment="Left" Margin="12,755,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSOffice_Visio_Language" HorizontalAlignment="Left" Margin="260,752,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -5711,8 +5955,8 @@ $inputXML = @"
                         <ListBoxItem Content="Turkish"/>
                         <ListBoxItem Content="Ukrainian"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_MSOffice_Project_Detail" Content="     + Microsoft Project" HorizontalAlignment="Left" Margin="12,755,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
-                    <ComboBox x:Name="Box_MSOffice_Project_Language" HorizontalAlignment="Left" Margin="260,752,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
+                    <CheckBox x:Name="Checkbox_MSOffice_Project_Detail" Content="     + Microsoft Project" HorizontalAlignment="Left" Margin="12,780,0,0" VerticalAlignment="Top" Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2"/>
+                    <ComboBox x:Name="Box_MSOffice_Project_Language" HorizontalAlignment="Left" Margin="260,777,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="-"/>
                         <ListBoxItem Content="Arabic"/>
                         <ListBoxItem Content="Chinese"/>
@@ -6048,7 +6292,7 @@ $inputXML = @"
                     <Label x:Name="Label_MS365Apps_Text" Content="When a custom file is uploaded, the settings for" HorizontalContentAlignment="Center" HorizontalAlignment="Left" Margin="6,415,0,0" Grid.Row="1" VerticalAlignment="Top" Grid.Column="3" FontSize="10" Width="289"/>
                     <Label x:Name="Label_MS365Apps_Text2" Content="the XML made in the GUI will be overwritten." HorizontalContentAlignment="Center" HorizontalAlignment="Left" Margin="6,427,0,0" Grid.Row="1" VerticalAlignment="Top" Grid.Column="3" FontSize="10" Width="289"/>
                     <Button x:Name="Button_Browse" Content="Browse" HorizontalAlignment="Left" Margin="295,427,0,0" VerticalAlignment="Top" Width="90" Height="26" Grid.Column="3" Grid.Row="1"/>
-                    <Button x:Name="Button_Start_Detail" Content="Start" HorizontalAlignment="Right" Margin="0,0,218,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" Grid.Row="1"/>
+                    <Button x:Name="Button_Start_Detail" Content="Start" Background="#27864B" BorderBrush="#216E3D" HorizontalAlignment="Right" Margin="0,0,218,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" Grid.Row="1"><Button.Style><Style TargetType="Button"><Setter Property="Foreground" Value="White"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="Black"/></Trigger></Style.Triggers></Style></Button.Style></Button>
                     <Button x:Name="Button_Cancel_Detail" Content="Cancel" HorizontalAlignment="Right" Margin="0,0,128,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" Grid.Row="1"/>
                     <Button x:Name="Button_Save_Detail" Content="Save" HorizontalAlignment="Right" Margin="0,0,38,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" ToolTip="Save Selected Software in LastSetting.txt or -GUIFile Parameter file" Grid.Row="1"/>
                     <Label x:Name="Label_author_Detail" Content="Manuel Winkel / @deyda84 / Deyda Consulting GmbH / www.deyda.net / 2026 / Version $eVersion" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Bottom" FontSize="10" Grid.Column="2" Grid.Row="1" Grid.ColumnSpan="2"/>
@@ -6087,6 +6331,7 @@ $inputXML = @"
         $WPFBox_Language.SelectedIndex = $LastSetting[0] -as [int]
         $WPFBox_Architecture.SelectedIndex = $LastSetting[1] -as [int]
         $WPFBox_CitrixWorkspaceApp.SelectedIndex = $LastSetting[2] -as [int]
+        If ($LastSetting.Count -gt 216 -and $LastSetting[216] -match '^[012]$') { $WPFBox_CitrixWorkspaceApp_Architecture.SelectedIndex = [int]$LastSetting[216] } elseif ($LastSetting.Count -gt 215 -and $LastSetting[215] -match '^[01]$') { $WPFBox_CitrixWorkspaceApp_Architecture.SelectedIndex = $(if ([int]$LastSetting[215] -eq 0) { 2 } else { 1 }) }
         $WPFBox_MS365Apps.SelectedIndex = $LastSetting[3] -as [int]
         $WPFBox_MSOneDrive.SelectedIndex = $LastSetting[4] -as [int]
         $WPFBox_MSTeams.SelectedIndex = $LastSetting[5] -as [int]
@@ -6192,6 +6437,7 @@ $inputXML = @"
         $WPFBox_OpenWebStart_Architecture.SelectedIndex = $LastSetting[208] -as [int]
         $WPFBox_MSTeamsNew_Architecture.SelectedIndex = $LastSetting[213] -as [int]
         $WPFBox_Download365.SelectedIndex = $LastSetting[214] -as [int]
+        If ($LastSetting.Count -gt 216 -and $LastSetting[216] -match '^[012]$') { $WPFBox_CitrixWorkspaceApp_Architecture.SelectedIndex = [int]$LastSetting[216] } elseif ($LastSetting.Count -gt 215 -and $LastSetting[215] -match '^[01]$') { $WPFBox_CitrixWorkspaceApp_Architecture.SelectedIndex = $(if ([int]$LastSetting[215] -eq 0) { 2 } else { 1 }) }
 
         Switch ($LastSetting[8]) {
             1 {
@@ -6221,7 +6467,10 @@ $inputXML = @"
             }
         }
         Switch ($LastSetting[13]) {
-            1 { $WPFCheckbox_CitrixWorkspaceApp.IsChecked = "True"}
+            1 {
+                $WPFCheckbox_CitrixWorkspaceApp.IsChecked = "True"
+                $WPFCheckbox_CitrixWorkspaceApp_Detail.IsChecked = "True"
+            }
         }
         Switch ($LastSetting[14]) {
             1 { $WPFCheckbox_Filezilla.IsChecked = "True"}
@@ -6813,6 +7062,18 @@ $inputXML = @"
     })
     $WPFCheckbox_CitrixHypervisorTools_Detail.Add_Unchecked({
         $WPFCheckbox_CitrixHypervisorTools.IsChecked = $WPFCheckbox_CitrixHypervisorTools_Detail.IsChecked
+    })
+    $WPFCheckbox_CitrixWorkspaceApp.Add_Checked({
+        $WPFCheckbox_CitrixWorkspaceApp_Detail.IsChecked = $WPFCheckbox_CitrixWorkspaceApp.IsChecked
+    })
+    $WPFCheckbox_CitrixWorkspaceApp.Add_Unchecked({
+        $WPFCheckbox_CitrixWorkspaceApp_Detail.IsChecked = $WPFCheckbox_CitrixWorkspaceApp.IsChecked
+    })
+    $WPFCheckbox_CitrixWorkspaceApp_Detail.Add_Checked({
+        $WPFCheckbox_CitrixWorkspaceApp.IsChecked = $WPFCheckbox_CitrixWorkspaceApp_Detail.IsChecked
+    })
+    $WPFCheckbox_CitrixWorkspaceApp_Detail.Add_Unchecked({
+        $WPFCheckbox_CitrixWorkspaceApp.IsChecked = $WPFCheckbox_CitrixWorkspaceApp_Detail.IsChecked
     })
     $WPFCheckbox_ControlUpEdgeDX.Add_Checked({
         $WPFCheckbox_ControlUpEdgeDX_Detail.IsChecked = $WPFCheckbox_ControlUpEdgeDX.IsChecked
@@ -7621,7 +7882,8 @@ $inputXML = @"
     })
 
     # Button Start (AddScript)
-    $WPFButton_Start.Add_Click({
+    # Read current GUI controls into script variables; shared by both tabs and all actions.
+    Function Sync-GuiVariablesFromControls {
         If ($WPFCheckbox_Download.IsChecked -eq $True) {$Script:Download = 1}
         Else {$Script:Download = 0}
         If ($WPFCheckbox_Install.IsChecked -eq $True) {$Script:Install = 1}
@@ -7845,6 +8107,8 @@ $inputXML = @"
         $Script:Installer = $WPFBox_Installer.SelectedIndex
         $Script:FirefoxChannel = $WPFBox_Firefox.SelectedIndex
         $Script:CitrixWorkspaceAppRelease = $WPFBox_CitrixWorkspaceApp.SelectedIndex
+        $Script:CitrixWorkspaceAppArchitecture = $WPFBox_CitrixWorkspaceApp_Architecture.SelectedIndex
+        $Script:CitrixWorkspaceAppArchitectureLegacy = if ($Script:CitrixWorkspaceAppArchitecture -eq 1) { 1 } elseif ($Script:CitrixWorkspaceAppArchitecture -eq 2) { 0 } else { $Script:Architecture }
         $Script:MS365AppsChannel = $WPFBox_MS365Apps.SelectedIndex
         $Script:MSOneDriveRing = $WPFBox_MSOneDrive.SelectedIndex
         $Script:MSTeamsRing = $WPFBox_MSTeams.SelectedIndex
@@ -7952,8 +8216,17 @@ $inputXML = @"
         $Script:OpenWebStart_Architecture = $WPFBox_OpenWebStart_Architecture.SelectedIndex
         $Script:MSTeamsNew_Architecture = $WPFBox_MSTeamsNew_Architecture.SelectedIndex
 
+    }
+    Function Write-GuiSettingsFile {
+        
+$Language,$Architecture,$CitrixWorkspaceAppRelease,$MS365AppsChannel,$MSOneDriveRing,$MSTeamsRing,$FirefoxChannel,$TreeSizeType,$7ZIP,$AdobeProDC,$AdobeReaderDC,$BISF,$Citrix_Hypervisor_Tools,$Citrix_WorkspaceApp,$Filezilla,$Firefox,$Foxit_Reader,$MSFSLogix,$GoogleChrome,$Greenshot,$KeePass,$mRemoteNG,$MS365Apps,$MSEdge,$MSOffice,$MSOneDrive,$MSTeams,$NotePadPlusPlus,$OpenJDK,$OracleJava8,$TreeSize,$VLCPlayer,$VMwareTools,$WinSCP,$Download,$Install,$IrfanView,$MSTeamsNoAutoStart,$deviceTRUST,$MSDotNetFramework,$MSDotNetFrameworkChannel,$MSPowerShell,$MSPowerShellRelease,$RemoteDesktopManager,$RemoteDesktopManagerType,$Slack,$Wireshark,$ShareX,$Zoom,$ZoomCitrixClient,$deviceTRUSTPackage,$MSEdgeChannel,$GIMP,$MSPowerToys,$MSVisualStudio,$MSVisualStudioCode,$MSVisualStudioCodeChannel,$PaintDotNet,$Putty,$TeamViewer,$Installer,$MSVisualStudioEdition,$PuttyChannel,$MSAzureDataStudio,$MSAzureDataStudioChannel,$ImageGlass,$MSFSLogixChannel,$ControlUpEdgeDX,$1Password,$SumatraPDF,$ControlUpAgent,$OperaBrowserChannel,$ControlUpConsole,$MSSQLServerManagementStudio,$MSWindowsApp,$MSWindowsAppChannel,$MSPowerBIDesktop,$RDAnalyzer,$CiscoWebexTeams,$CitrixFiles,$FoxitPDFEditor,$GitForWindows,$LogMeInGoToMeeting,$MSAzureCLI,$MSPowerBIReportBuilder,$MSSysinternals,$NMap,$PeaZip,$TechSmithCamtasia,$TechSmithSnagit,$WinMerge,$WhatIf,$CleanUp,$7Zip_Architecture,$AdobeReaderDC_Architecture,$AdobeReaderDC_Language,$CiscoWebexTeams_Architecture,$CitrixHypervisorTools_Architecture,$ControlUpAgent_Architecture,$deviceTRUST_Architecture,$FoxitPDFEditor_Language,$FoxitReader_Language,$GitForWindows_Architecture,$GoogleChrome_Architecture,$ImageGlass_Architecture,$IrfanView_Architecture,$Keepass_Language,$MSDotNetFramework_Architecture,$MS365Apps_Architecture,$MS365Apps_Language,$MS365Apps_Visio,$MS365Apps_Visio_Language,$MS365Apps_Project,$MS365Apps_Project_Language,$MSWindowsApp_Architecture,$MSEdge_Architecture,$MSFSLogix_Architecture,$MSOffice_Architecture,$MSOneDrive_Architecture,$MSPowerBIDesktop_Architecture,$MSPowerShell_Architecture,$MSSQLServerManagementStudio_Language,$MSTeams_Architecture,$MSVisualStudioCode_Architecture,$Firefox_Architecture,$Firefox_Language,$NotePadPlusPlus_Architecture,$OpenJDK_Architecture,$OracleJava8_Architecture,$PeaZip_Architecture,$Putty_Architecture,$Slack_Architecture,$SumatraPDF_Architecture,$TechSmithSnagIt_Architecture,$VLCPlayer_Architecture,$VMwareTools_Architecture,$WinMerge_Architecture,$Wireshark_Architecture,$IrfanView_Language,$MSOffice_Language,$MSEdgeWebView2,$MSEdgeWebView2_Architecture,$AutodeskDWGTrueView,$MindView7,$MindView7_Language,$PDFsam,$MSOfficeVersion,$OpenShellMenu,$PDFForgeCreator,$TotalCommander,$LogMeInGoToMeeting_Installer,$MSAzureDataStudio_Installer,$MSVisualStudioCode_Installer,$MS365Apps_Installer,$Zoom_Architecture,$MSTeams_Installer,$Zoom_Installer,$MSOneDrive_Installer,$Slack_Installer,$pdfforgePDFCreatorChannel,$TotalCommander_Architecture,$Repository,$CleanUpStartMenu,$MSVisualCPlusPlusRuntime,$MSVisualCPlusPlusRuntimeRelease,$MSVisualCPlusPlusRuntime_Architecture,$MSOffice_Visio,$MSOffice_Visio_Language,$MSOffice_Project,$MSOffice_Project_Language,$CiscoWebexTeamsClient,$BISF_Tools,$MozillaThunderbird,$PDF24Creator,$WinRAR,$AdobeProDC_Architecture,$GoogleChromeChannel,$OpenJDKPackage,$PaintDotNet_Architecture,$WinRAR_Architecture,$WinRAR_Language,$WinRARChannel,$MozillaThunderbird_Architecture,$MozillaThunderbird_Language,$MSAzureDataStudio_Architecture,$TeamViewer_Architecture,$OperaBrowser,$OperaBrowser_Architecture,$Ditto,$Ditto_Architecture,$Ditto_Channel,$XCA,$ControlUpEdgeDX_Installer,$ControlUpRemoteDX,$IISCrypto,$Screenpresso,$Hash,$NoDesktopIcon,$ControlUpRemoteDXEUC,$MSTeamsAVD,$AdoptOpenJDK,$AdoptOpenJDKVersion,$Bloomberg,$GoogleDrive,$JabraDirect,$AdoptOpenJDKIcedTeaWeb,$OpenWebStart,$AdoptOpenJDK_Architecture,$OpenWebStart_Architecture,$WindowsUpdate,$MSTeamsNew,$MSTeamsAVDNew,$MobaXterm,$MSTeamsNew_Architecture,$Download365,$CitrixWorkspaceAppArchitectureLegacy,$CitrixWorkspaceAppArchitecture | out-file -filepath "$PSScriptRoot\$GUIfile"
+    }
+
+
+    $WPFButton_Start.Add_Click({
+        Sync-GuiVariablesFromControls
         # Write LastSetting.txt or -GUIFile Parameter file to get the settings of the last session. (AddScript)
-        $Language,$Architecture,$CitrixWorkspaceAppRelease,$MS365AppsChannel,$MSOneDriveRing,$MSTeamsRing,$FirefoxChannel,$TreeSizeType,$7ZIP,$AdobeProDC,$AdobeReaderDC,$BISF,$Citrix_Hypervisor_Tools,$Citrix_WorkspaceApp,$Filezilla,$Firefox,$Foxit_Reader,$MSFSLogix,$GoogleChrome,$Greenshot,$KeePass,$mRemoteNG,$MS365Apps,$MSEdge,$MSOffice,$MSOneDrive,$MSTeams,$NotePadPlusPlus,$OpenJDK,$OracleJava8,$TreeSize,$VLCPlayer,$VMwareTools,$WinSCP,$Download,$Install,$IrfanView,$MSTeamsNoAutoStart,$deviceTRUST,$MSDotNetFramework,$MSDotNetFrameworkChannel,$MSPowerShell,$MSPowerShellRelease,$RemoteDesktopManager,$RemoteDesktopManagerType,$Slack,$Wireshark,$ShareX,$Zoom,$ZoomCitrixClient,$deviceTRUSTPackage,$MSEdgeChannel,$GIMP,$MSPowerToys,$MSVisualStudio,$MSVisualStudioCode,$MSVisualStudioCodeChannel,$PaintDotNet,$Putty,$TeamViewer,$Installer,$MSVisualStudioEdition,$PuttyChannel,$MSAzureDataStudio,$MSAzureDataStudioChannel,$ImageGlass,$MSFSLogixChannel,$ControlUpEdgeDX,$1Password,$SumatraPDF,$ControlUpAgent,$OperaBrowserChannel,$ControlUpConsole,$MSSQLServerManagementStudio,$MSWindowsApp,$MSWindowsAppChannel,$MSPowerBIDesktop,$RDAnalyzer,$CiscoWebexTeams,$CitrixFiles,$FoxitPDFEditor,$GitForWindows,$LogMeInGoToMeeting,$MSAzureCLI,$MSPowerBIReportBuilder,$MSSysinternals,$NMap,$PeaZip,$TechSmithCamtasia,$TechSmithSnagit,$WinMerge,$WhatIf,$CleanUp,$7Zip_Architecture,$AdobeReaderDC_Architecture,$AdobeReaderDC_Language,$CiscoWebexTeams_Architecture,$CitrixHypervisorTools_Architecture,$ControlUpAgent_Architecture,$deviceTRUST_Architecture,$FoxitPDFEditor_Language,$FoxitReader_Language,$GitForWindows_Architecture,$GoogleChrome_Architecture,$ImageGlass_Architecture,$IrfanView_Architecture,$Keepass_Language,$MSDotNetFramework_Architecture,$MS365Apps_Architecture,$MS365Apps_Language,$MS365Apps_Visio,$MS365Apps_Visio_Language,$MS365Apps_Project,$MS365Apps_Project_Language,$MSWindowsApp_Architecture,$MSEdge_Architecture,$MSFSLogix_Architecture,$MSOffice_Architecture,$MSOneDrive_Architecture,$MSPowerBIDesktop_Architecture,$MSPowerShell_Architecture,$MSSQLServerManagementStudio_Language,$MSTeams_Architecture,$MSVisualStudioCode_Architecture,$Firefox_Architecture,$Firefox_Language,$NotePadPlusPlus_Architecture,$OpenJDK_Architecture,$OracleJava8_Architecture,$PeaZip_Architecture,$Putty_Architecture,$Slack_Architecture,$SumatraPDF_Architecture,$TechSmithSnagIt_Architecture,$VLCPlayer_Architecture,$VMwareTools_Architecture,$WinMerge_Architecture,$Wireshark_Architecture,$IrfanView_Language,$MSOffice_Language,$MSEdgeWebView2,$MSEdgeWebView2_Architecture,$AutodeskDWGTrueView,$MindView7,$MindView7_Language,$PDFsam,$MSOfficeVersion,$OpenShellMenu,$PDFForgeCreator,$TotalCommander,$LogMeInGoToMeeting_Installer,$MSAzureDataStudio_Installer,$MSVisualStudioCode_Installer,$MS365Apps_Installer,$Zoom_Architecture,$MSTeams_Installer,$Zoom_Installer,$MSOneDrive_Installer,$Slack_Installer,$pdfforgePDFCreatorChannel,$TotalCommander_Architecture,$Repository,$CleanUpStartMenu,$MSVisualCPlusPlusRuntime,$MSVisualCPlusPlusRuntimeRelease,$MSVisualCPlusPlusRuntime_Architecture,$MSOffice_Visio,$MSOffice_Visio_Language,$MSOffice_Project,$MSOffice_Project_Language,$CiscoWebexTeamsClient,$BISF_Tools,$MozillaThunderbird,$PDF24Creator,$WinRAR,$AdobeProDC_Architecture,$GoogleChromeChannel,$OpenJDKPackage,$PaintDotNet_Architecture,$WinRAR_Architecture,$WinRAR_Language,$WinRARChannel,$MozillaThunderbird_Architecture,$MozillaThunderbird_Language,$MSAzureDataStudio_Architecture,$TeamViewer_Architecture,$OperaBrowser,$OperaBrowser_Architecture,$Ditto,$Ditto_Architecture,$Ditto_Channel,$XCA,$ControlUpEdgeDX_Installer,$ControlUpRemoteDX,$IISCrypto,$Screenpresso,$Hash,$NoDesktopIcon,$ControlUpRemoteDXEUC,$MSTeamsAVD,$AdoptOpenJDK,$AdoptOpenJDKVersion,$Bloomberg,$GoogleDrive,$JabraDirect,$AdoptOpenJDKIcedTeaWeb,$OpenWebStart,$AdoptOpenJDK_Architecture,$OpenWebStart_Architecture,$WindowsUpdate,$MSTeamsNew,$MSTeamsAVDNew,$MobaXterm,$MSTeamsNew_Architecture,$Download365 | out-file -filepath "$PSScriptRoot\$GUIfile"
+        Write-GuiSettingsFile
 
         # Write ControlUp data in the files.
         $ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
@@ -7977,7 +8250,9 @@ $inputXML = @"
                         5 { $MS365AppsChannelClear = 'Semi-Annual Channel'}
                     }
                     If (!(Test-Path -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear")) {New-Item -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" | Out-Null
                     Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft 365 Apps $MS365AppsChannelClear folder."
                     Write-Output ""
                 }
@@ -7989,7 +8264,9 @@ $inputXML = @"
                     }
                     $OfficePath = "Microsoft Office " + $MSOfficeChannelClear
                     If (!(Test-Path -Path "$PSScriptRoot\$OfficePath")) {New-Item -Path "$PSScriptRoot\$OfficePath" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\$OfficePath\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$OfficePath\install.xml" | Out-Null
                 }
                 Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft Office $MSOfficeChannelClear folder."
                 Write-Output ""
@@ -8035,338 +8312,9 @@ $inputXML = @"
 
     # Button Start Detail (AddScript)
     $WPFButton_Start_Detail.Add_Click({
-        If ($WPFCheckbox_Download.IsChecked -eq $True) {$Script:Download = 1}
-        Else {$Script:Download = 0}
-        If ($WPFCheckbox_Install.IsChecked -eq $True) {$Script:Install = 1}
-        Else {$Script:Install = 0}
-        If ($WPFCheckbox_7Zip.IsChecked -eq $true) {$Script:7ZIP = 1}
-        Else {$Script:7ZIP = 0}
-        If ($WPFCheckbox_AdobeProDC.IsChecked -eq $true) {$Script:AdobeProDC = 1}
-        Else {$Script:AdobeProDC = 0}
-        If ($WPFCheckbox_AdobeReaderDC.IsChecked -eq $true) {$Script:AdobeReaderDC = 1}
-        Else {$Script:AdobeReaderDC = 0}
-        If ($WPFCheckbox_BISF.IsChecked -eq $true) {$Script:BISF = 1}
-        Else {$Script:BISF = 0}
-        If ($WPFCheckbox_CitrixHypervisorTools.IsChecked -eq $true) {$Script:Citrix_Hypervisor_Tools = 1}
-        Else {$Script:Citrix_Hypervisor_Tools = 0}
-        If ($WPFCheckbox_CitrixWorkspaceApp.IsChecked -eq $true) {$Script:Citrix_WorkspaceApp = 1}
-        Else {$Script:Citrix_WorkspaceApp = 0}
-        If ($WPFCheckbox_Filezilla.IsChecked -eq $true) {$Script:Filezilla = 1}
-        Else {$Script:Filezilla = 0}
-        If ($WPFCheckbox_Firefox.IsChecked -eq $true) {$Script:Firefox = 1}
-        Else {$Script:Firefox = 0}
-        If ($WPFCheckbox_MSFSLogix.IsChecked -eq $true) {$Script:MSFSLogix = 1}
-        Else {$Script:MSFSLogix = 0}
-        If ($WPFCheckbox_FoxitReader.Ischecked -eq $true) {$Script:Foxit_Reader = 1}
-        Else {$Script:Foxit_Reader = 0}
-        If ($WPFCheckbox_GoogleChrome.ischecked -eq $true) {$Script:GoogleChrome = 1}
-        Else {$Script:GoogleChrome = 0}
-        If ($WPFCheckbox_Greenshot.ischecked -eq $true) {$Script:Greenshot = 1}
-        Else {$Script:Greenshot = 0}
-        If ($WPFCheckbox_IrfanView.ischecked -eq $true) {$Script:IrfanView = 1}
-        Else {$Script:IrfanView = 0}
-        If ($WPFCheckbox_KeePass.ischecked -eq $true) {$Script:KeePass = 1}
-        Else {$Script:KeePass = 0}
-        If ($WPFCheckbox_mRemoteNG.ischecked -eq $true) {$Script:mRemoteNG = 1}
-        Else {$Script:mRemoteNG = 0}
-        If ($WPFCheckbox_MS365Apps.ischecked -eq $true) {$Script:MS365Apps = 1}
-        Else {$Script:MS365Apps = 0}
-        If ($WPFCheckbox_MSEdge.ischecked -eq $true) {$Script:MSEdge = 1}
-        Else {$Script:MSEdge = 0}
-        If ($WPFCheckbox_MSEdge_Force.ischecked -eq $true) {$Script:MSEdgeForce = 1}
-        Else {$Script:MSEdgeForce = 0}
-        If ($WPFCheckbox_MSEdgeWebView2.ischecked -eq $true) {$Script:MSEdgeWebView2 = 1}
-        Else {$Script:MSEdgeWebView2 = 0}
-        If ($WPFCheckbox_MSOffice.ischecked -eq $true) {$Script:MSOffice = 1}
-        Else {$Script:MSOffice = 0}
-        If ($WPFCheckbox_MSOneDrive.ischecked -eq $true) {$Script:MSOneDrive = 1}
-        Else {$Script:MSOneDrive = 0}
-        If ($WPFCheckbox_MSTeams.ischecked -eq $true) {$Script:MSTeams = 1}
-        Else {$Script:MSTeams = 0}
-        If ($WPFCheckbox_NotePadPlusPlus.ischecked -eq $true) {$Script:NotePadPlusPlus = 1}
-        Else {$Script:NotePadPlusPlus = 0}
-        If ($WPFCheckbox_OpenJDK.ischecked -eq $true) {$Script:OpenJDK = 1}
-        Else {$Script:OpenJDK = 0}
-        If ($WPFCheckbox_OracleJava8.ischecked -eq $true) {$Script:OracleJava8 = 1}
-        Else {$Script:OracleJava8 = 0}
-        If ($WPFCheckbox_TreeSize.ischecked -eq $true) {$Script:TreeSize = 1}
-        Else {$Script:TreeSize = 0}
-        If ($WPFCheckbox_VLCPlayer.ischecked -eq $true) {$Script:VLCPlayer = 1}
-        Else {$Script:VLCPlayer = 0}
-        If ($WPFCheckbox_VMwareTools.ischecked -eq $true) {$Script:VMwareTools = 1}
-        Else {$Script:VMwareTools = 0}
-        If ($WPFCheckbox_WinSCP.ischecked -eq $true) {$Script:WinSCP = 1}
-        Else {$Script:WinSCP = 0}        
-        If ($WPFCheckbox_MSTeams_No_AutoStart.ischecked -eq $true) {$Script:MSTeamsNoAutoStart = 1}
-        Else {$Script:MSTeamsNoAutoStart = 0}
-        If ($WPFCheckbox_deviceTRUST.ischecked -eq $true) {$Script:deviceTRUST = 1}
-        Else {$Script:deviceTRUST = 0}
-        If ($WPFCheckbox_MSDotNetFramework.ischecked -eq $true) {$Script:MSDotNetFramework = 1}
-        Else {$Script:MSDotNetFramework = 0}
-        If ($WPFCheckbox_MSPowerShell.ischecked -eq $true) {$Script:MSPowerShell = 1}
-        Else {$Script:MSPowerShell = 0}
-        If ($WPFCheckbox_RemoteDesktopManager.ischecked -eq $true) {$Script:RemoteDesktopManager = 1}
-        Else {$Script:RemoteDesktopManager = 0}
-        If ($WPFCheckbox_Slack.ischecked -eq $true) {$Script:Slack = 1}
-        Else {$Script:Slack = 0}
-        If ($WPFCheckbox_ShareX.ischecked -eq $true) {$Script:ShareX = 1}
-        Else {$Script:ShareX = 0}
-        If ($WPFCheckbox_Zoom.ischecked -eq $true) {$Script:Zoom = 1}
-        Else {$Script:Zoom = 0}
-        If ($WPFCheckbox_GIMP.ischecked -eq $true) {$Script:GIMP = 1}
-        Else {$Script:GIMP = 0}
-        If ($WPFCheckbox_MSPowerToys.ischecked -eq $true) {$Script:MSPowerToys = 1}
-        Else {$Script:MSPowerToys = 0}
-        If ($WPFCheckbox_MSVisualStudio.ischecked -eq $true) {$Script:MSVisualStudio = 1}
-        Else {$Script:MSVisualStudio = 0}
-        If ($WPFCheckbox_MSVisualStudioCode.ischecked -eq $true) {$Script:MSVisualStudioCode = 1}
-        Else {$Script:MSVisualStudioCode = 0}
-        If ($WPFCheckbox_PaintDotNet.ischecked -eq $true) {$Script:PaintDotNet = 1}
-        Else {$Script:PaintDotNet = 0}
-        If ($WPFCheckbox_Putty.ischecked -eq $true) {$Script:Putty = 1}
-        Else {$Script:Putty = 0}
-        If ($WPFCheckbox_TeamViewer.ischecked -eq $true) {$Script:TeamViewer = 1}
-        Else {$Script:TeamViewer = 0}
-        If ($WPFCheckbox_Wireshark.ischecked -eq $true) {$Script:Wireshark = 1}
-        Else {$Script:Wireshark = 0}
-        If ($WPFCheckbox_MSAzureDataStudio.ischecked -eq $true) {$Script:MSAzureDataStudio = 1}
-        Else {$Script:MSAzureDataStudio = 0}
-        If ($WPFCheckbox_ImageGlass.ischecked -eq $true) {$Script:ImageGlass = 1}
-        Else {$Script:ImageGlass = 0}
-        If ($WPFCheckbox_ControlUpEdgeDX.ischecked -eq $true) {$Script:ControlUpEdgeDX = 1}
-        Else {$Script:ControlUpEdgeDX = 0}
-        If ($WPFCheckbox_1Password.ischecked -eq $true) {$Script:1Password = 1}
-        Else {$Script:1Password = 0}
-        If ($WPFCheckbox_ControlUpAgent.ischecked -eq $true) {$Script:ControlUpAgent = 1}
-        Else {$Script:ControlUpAgent = 0}
-        If ($WPFCheckbox_ControlUpConsole.ischecked -eq $true) {$Script:ControlUpConsole = 1}
-        Else {$Script:ControlUpConsole = 0}
-        If ($WPFCheckbox_MSSQLServerManagementStudio.ischecked -eq $true) {$Script:MSSQLServerManagementStudio = 1}
-        Else {$Script:MSSQLServerManagementStudio = 0}
-        If ($WPFCheckbox_MSWindowsApp.ischecked -eq $true) {$Script:MSWindowsApp = 1}
-        Else {$Script:MSWindowsApp = 0}
-        If ($WPFCheckbox_MSPowerBIDesktop.ischecked -eq $true) {$Script:MSPowerBIDesktop = 1}
-        Else {$Script:MSPowerBIDesktop = 0}
-        If ($WPFCheckbox_RDAnalyzer.ischecked -eq $true) {$Script:RDAnalyzer = 1}
-        Else {$Script:RDAnalyzer = 0}
-        If ($WPFCheckbox_SumatraPDF.ischecked -eq $true) {$Script:SumatraPDF = 1}
-        Else {$Script:SumatraPDF = 0}
-        If ($WPFCheckbox_CiscoWebexTeams.ischecked -eq $true) {$Script:CiscoWebexTeams = 1}
-        Else {$Script:CiscoWebexTeams = 0}
-        If ($WPFCheckbox_CitrixFiles.ischecked -eq $true) {$Script:CitrixFiles = 1}
-        Else {$Script:CitrixFiles = 0}
-        If ($WPFCheckbox_FoxitPDFEditor.ischecked -eq $true) {$Script:FoxitPDFEditor = 1}
-        Else {$Script:FoxitPDFEditor = 0}
-        If ($WPFCheckbox_GitForWindows.ischecked -eq $true) {$Script:GitForWindows = 1}
-        Else {$Script:GitForWindows = 0}
-        If ($WPFCheckbox_LogMeInGoToMeeting.ischecked -eq $true) {$Script:LogMeInGoToMeeting = 1}
-        Else {$Script:LogMeInGoToMeeting = 0}
-        If ($WPFCheckbox_MSAzureCLI.ischecked -eq $true) {$Script:MSAzureCLI = 1}
-        Else {$Script:MSAzureCLI = 0}
-        If ($WPFCheckbox_MSPowerBIReportBuilder.ischecked -eq $true) {$Script:MSPowerBIReportBuilder = 1}
-        Else {$Script:MSPowerBIReportBuilder = 0}
-        If ($WPFCheckbox_MSSysinternals.ischecked -eq $true) {$Script:MSSysinternals = 1}
-        Else {$Script:MSSysinternals = 0}
-        If ($WPFCheckbox_Nmap.ischecked -eq $true) {$Script:Nmap = 1}
-        Else {$Script:Nmap = 0}
-        If ($WPFCheckbox_PeaZip.ischecked -eq $true) {$Script:PeaZip = 1}
-        Else {$Script:PeaZip = 0}
-        If ($WPFCheckbox_TechSmithCamtasia.ischecked -eq $true) {$Script:TechSmithCamtasia = 1}
-        Else {$Script:TechSmithCamtasia = 0}
-        If ($WPFCheckbox_TechSmithSnagIt.ischecked -eq $true) {$Script:TechSmithSnagIt = 1}
-        Else {$Script:TechSmithSnagIt = 0}
-        If ($WPFCheckbox_WinMerge.ischecked -eq $true) {$Script:WinMerge = 1}
-        Else {$Script:WinMerge = 0}
-        If ($WPFCheckbox_WhatIf.ischecked -eq $true) {$Script:WhatIf = 1}
-        Else {$Script:WhatIf = 0}
-        If ($WPFCheckbox_CleanUp.ischecked -eq $true) {$Script:CleanUp = 1}
-        Else {$Script:CleanUp = 0}
-        If ($WPFCheckbox_Repository.ischecked -eq $true) {$Script:Repository = 1}
-        Else {$Script:Repository = 0}
-        If ($WPFCheckbox_CleanUpStartMenu.ischecked -eq $true) {$Script:CleanUpStartMenu = 1}
-        Else {$Script:CleanUpStartMenu = 0}
-        If ($WPFCheckbox_MS365Apps_Visio_Detail.ischecked -eq $true) {$Script:MS365Apps_Visio = 1}
-        Else {$Script:MS365Apps_Visio = 0}
-        If ($WPFCheckbox_MS365Apps_Project_Detail.ischecked -eq $true) {$Script:MS365Apps_Project = 1}
-        Else {$Script:MS365Apps_Project = 0}
-        If ($WPFCheckbox_AutodeskDWGTrueView.ischecked -eq $true) {$Script:AutodeskDWGTrueView = 1}
-        Else {$Script:AutodeskDWGTrueView = 0}
-        If ($WPFCheckbox_MindView7.ischecked -eq $true) {$Script:MindView7 = 1}
-        Else {$Script:MindView7 = 0}
-        If ($WPFCheckbox_PDFsam.ischecked -eq $true) {$Script:PDFsam = 1}
-        Else {$Script:PDFsam = 0}
-        If ($WPFCheckbox_OpenShellMenu.ischecked -eq $true) {$Script:OpenShellMenu = 1}
-        Else {$Script:OpenShellMenu = 0}
-        If ($WPFCheckbox_PDFForgeCreator.ischecked -eq $true) {$Script:PDFForgeCreator = 1}
-        Else {$Script:PDFForgeCreator = 0}
-        If ($WPFCheckbox_TotalCommander.ischecked -eq $true) {$Script:TotalCommander = 1}
-        Else {$Script:TotalCommander = 0}
-        If ($WPFCheckbox_MSVisualCPlusPlusRuntime.ischecked -eq $true) {$Script:MSVisualCPlusPlusRuntime = 1}
-        Else {$Script:MSVisualCPlusPlusRuntime = 0}
-        If ($WPFCheckbox_MSOffice_Visio_Detail.ischecked -eq $true) {$Script:MSOffice_Visio = 1}
-        Else {$Script:MSOffice_Visio = 0}
-        If ($WPFCheckbox_MSOffice_Project_Detail.ischecked -eq $true) {$Script:MSOffice_Project = 1}
-        Else {$Script:MSOffice_Project = 0}
-        If ($WPFCheckbox_MozillaThunderbird.ischecked -eq $true) {$Script:MozillaThunderbird = 1}
-        Else {$Script:MozillaThunderbird = 0}
-        If ($WPFCheckbox_PDF24Creator.ischecked -eq $true) {$Script:PDF24Creator = 1}
-        Else {$Script:PDF24Creator = 0}
-        If ($WPFCheckbox_WinRAR.ischecked -eq $true) {$Script:WinRAR = 1}
-        Else {$Script:WinRAR = 0}
-        If ($WPFCheckbox_Ditto.ischecked -eq $true) {$Script:Ditto = 1}
-        Else {$Script:Ditto = 0}
-        If ($WPFCheckbox_OperaBrowser.ischecked -eq $true) {$Script:OperaBrowser = 1}
-        Else {$Script:OperaBrowser = 0}
-        If ($WPFCheckbox_XCA.ischecked -eq $true) {$Script:XCA = 1}
-        Else {$Script:XCA = 0}
-        If ($WPFCheckbox_IISCrypto.ischecked -eq $true) {$Script:IISCrypto = 1}
-        Else {$Script:IISCrypto = 0}
-        If ($WPFCheckbox_Screenpresso.ischecked -eq $true) {$Script:Screenpresso = 1}
-        Else {$Script:Screenpresso = 0}
-        If ($WPFCheckbox_ControlUpRemoteDX.ischecked -eq $true) {$Script:ControlUpRemoteDX = 1}
-        Else {$Script:ControlUpRemoteDX = 0}
-        If ($WPFCheckbox_Hash.ischecked -eq $true) {$Script:Hash = 1}
-        Else {$Script:Hash = 0}
-        If ($WPFCheckbox_NoDesktopIcon.ischecked -eq $true) {$Script:NoDesktopIcon = 1}
-        Else {$Script:NoDesktopIcon = 0}
-        If ($WPFCheckbox_MSTeamsAVD.ischecked -eq $true) {$Script:MSTeamsAVD = 1}
-        Else {$Script:MSTeamsAVD = 0}
-        If ($WPFCheckbox_AdoptOpenJDK.ischecked -eq $true) {$Script:AdoptOpenJDK = 1}
-        Else {$Script:AdoptOpenJDK = 0}
-        If ($WPFCheckbox_Bloomberg.ischecked -eq $true) {$Script:Bloomberg = 1}
-        Else {$Script:Bloomberg = 0}
-        If ($WPFCheckbox_GoogleDrive.ischecked -eq $true) {$Script:GoogleDrive = 1}
-        Else {$Script:GoogleDrive = 0}
-        If ($WPFCheckbox_JabraDirect.ischecked -eq $true) {$Script:JabraDirect = 1}
-        Else {$Script:JabraDirect = 0}
-        If ($WPFCheckbox_AdoptOpenJDKIcedTeaWeb.ischecked -eq $true) {$Script:AdoptOpenJDKIcedTeaWeb = 1}
-        Else {$Script:AdoptOpenJDKIcedTeaWeb = 0}
-        If ($WPFCheckbox_OpenWebStart.ischecked -eq $true) {$Script:OpenWebStart = 1}
-        Else {$Script:OpenWebStart = 0}
-        If ($WPFCheckbox_WindowsUpdate.ischecked -eq $true) {$Script:WindowsUpdate = 1}
-        Else {$Script:WindowsUpdate = 0}
-        If ($WPFCheckbox_MSTeamsNew.ischecked -eq $true) {$Script:MSTeamsNew = 1}
-        Else {$Script:MSTeamsNew = 0}
-        If ($WPFCheckbox_MSTeamsAVDNew.ischecked -eq $true) {$Script:MSTeamsAVDNew = 1}
-        Else {$Script:MSTeamsAVDNew = 0}
-        If ($WPFCheckbox_MobaXterm.ischecked -eq $true) {$Script:MobaXterm = 1}
-        Else {$Script:MobaXterm = 0}
-        If ($WPFCheckbox_Download365.ischecked -eq $true) {$Script:Download365 = 1}
-        Else {$Script:Download365 = 0}
-        $Script:Language = $WPFBox_Language.SelectedIndex
-        $Script:Architecture = $WPFBox_Architecture.SelectedIndex
-        $Script:Installer = $WPFBox_Installer.SelectedIndex
-        $Script:FirefoxChannel = $WPFBox_Firefox.SelectedIndex
-        $Script:CitrixWorkspaceAppRelease = $WPFBox_CitrixWorkspaceApp.SelectedIndex
-        $Script:MS365AppsChannel = $WPFBox_MS365Apps.SelectedIndex
-        $Script:MSOneDriveRing = $WPFBox_MSOneDrive.SelectedIndex
-        $Script:MSTeamsRing = $WPFBox_MSTeams.SelectedIndex
-        $Script:TreeSizeType = $WPFBox_TreeSize.SelectedIndex
-        $Script:MSDotNetFrameworkChannel = $WPFBox_MSDotNetFramework.SelectedIndex
-        $Script:MSPowerShellRelease = $WPFBox_MSPowerShell.SelectedIndex
-        $Script:RemoteDesktopManagerType = $WPFBox_RemoteDesktopManager.SelectedIndex
-        $Script:ZoomCitrixClient = $WPFBox_Zoom.SelectedIndex
-        $Script:deviceTRUSTPackage = $WPFBox_deviceTRUST.SelectedIndex
-        $Script:MSEdgeChannel = $WPFBox_MSEdge.SelectedIndex
-        $Script:MSVisualStudioCodeChannel = $WPFBox_MSVisualStudioCode.SelectedIndex
-        $Script:MSVisualStudioEdition = $WPFBox_MSVisualStudio.SelectedIndex
-        $Script:PuttyChannel = $WPFBox_Putty.SelectedIndex
-        $Script:MSAzureDataStudioChannel = $WPFBox_MSAzureDataStudio.SelectedIndex
-        $Script:MSFSLogixChannel = $WPFBox_MSFSLogix.SelectedIndex
-        $Script:OperaBrowserChannel = $WPFBox_OperaBrowser.SelectedIndex
-        $Script:MSWindowsAppChannel = $WPFBox_MSWindowsApp.SelectedIndex
-        $Script:7Zip_Architecture = $WPFBox_7Zip_Architecture.SelectedIndex
-        $Script:AdobeReaderDC_Architecture = $WPFBox_AdobeReaderDC_Architecture.SelectedIndex
-        $Script:AdobeReaderDC_Language = $WPFBox_AdobeReaderDC_Language.SelectedIndex
-        $Script:CiscoWebexTeams_Architecture = $WPFBox_CiscoWebexTeams_Architecture.SelectedIndex
-        $Script:CitrixHypervisorTools_Architecture = $WPFBox_CitrixHypervisorTools_Architecture.SelectedIndex
-        $Script:ControlUpAgent_Architecture = $WPFBox_ControlUpAgent_Architecture.SelectedIndex
-        $Script:deviceTRUST_Architecture = $WPFBox_deviceTRUST_Architecture.SelectedIndex
-        $Script:FoxitPDFEditor_Language = $WPFBox_FoxitPDFEditor_Language.SelectedIndex
-        $Script:FoxitReader_Language = $WPFBox_FoxitReader_Language.SelectedIndex
-        $Script:GitForWindows_Architecture = $WPFBox_GitForWindows_Architecture.SelectedIndex
-        $Script:GoogleChrome_Architecture = $WPFBox_GoogleChrome_Architecture.SelectedIndex
-        $Script:ImageGlass_Architecture = $WPFBox_ImageGlass_Architecture.SelectedIndex
-        $Script:IrfanView_Architecture = $WPFBox_IrfanView_Architecture.SelectedIndex
-        $Script:Keepass_Language = $WPFBox_KeePass_Language.SelectedIndex
-        $Script:MSDotNetFramework_Architecture = $WPFBox_MSDotNetFramework_Architecture.SelectedIndex
-        $Script:MS365Apps_Architecture = $WPFBox_MS365Apps_Architecture.SelectedIndex
-        $Script:MS365Apps_Language = $WPFBox_MS365Apps_Language.SelectedIndex
-        $Script:MS365Apps_Visio_Language = $WPFBox_MS365Apps_Visio_Language.SelectedIndex
-        $Script:MS365Apps_Project_Language = $WPFBox_MS365Apps_Project_Language.SelectedIndex
-        $Script:MSWindowsApp_Architecture = $WPFBox_MSWindowsApp_Architecture.SelectedIndex
-        $Script:MSEdge_Architecture = $WPFBox_MSEdge_Architecture.SelectedIndex
-        $Script:MSFSLogix_Architecture = $WPFBox_MSFSLogix_Architecture.SelectedIndex
-        $Script:MSOffice_Architecture = $WPFBox_MSOffice_Architecture.SelectedIndex
-        $Script:MSOneDrive_Architecture = $WPFBox_MSOneDrive_Architecture.SelectedIndex
-        $Script:MSPowerBIDesktop_Architecture = $WPFBox_MSPowerBIDesktop_Architecture.SelectedIndex
-        $Script:MSPowerShell_Architecture = $WPFBox_MSPowerShell_Architecture.SelectedIndex
-        $Script:MSSQLServerManagementStudio_Language = $WPFBox_MSSQLServerManagementStudio_Language.SelectedIndex
-        $Script:MSTeams_Architecture = $WPFBox_MSTeams_Architecture.SelectedIndex
-        $Script:MSVisualStudioCode_Architecture = $WPFBox_MSVisualStudioCode_Architecture.SelectedIndex
-        $Script:Firefox_Architecture = $WPFBox_Firefox_Architecture.SelectedIndex
-        $Script:Firefox_Language = $WPFBox_Firefox_Language.SelectedIndex
-        $Script:NotePadPlusPlus_Architecture = $WPFBox_NotepadPlusPlus_Architecture.SelectedIndex
-        $Script:OpenJDK_Architecture = $WPFBox_OpenJDK_Architecture.SelectedIndex
-        $Script:OracleJava8_Architecture = $WPFBox_OracleJava8_Architecture.SelectedIndex
-        $Script:PeaZip_Architecture = $WPFBox_PeaZip_Architecture.SelectedIndex
-        $Script:Putty_Architecture = $WPFBox_Putty_Architecture.SelectedIndex
-        $Script:Slack_Architecture = $WPFBox_Slack_Architecture.SelectedIndex
-        $Script:SumatraPDF_Architecture = $WPFBox_SumatraPDF_Architecture.SelectedIndex
-        $Script:TechSmithSnagIt_Architecture = $WPFBox_TechSmithSnagIT_Architecture.SelectedIndex
-        $Script:VLCPlayer_Architecture = $WPFBox_VLCPlayer_Architecture.SelectedIndex
-        $Script:VMwareTools_Architecture = $WPFBox_VMwareTools_Architecture.SelectedIndex
-        $Script:WinMerge_Architecture = $WPFBox_WinMerge_Architecture.SelectedIndex
-        $Script:Wireshark_Architecture = $WPFBox_Wireshark_Architecture.SelectedIndex
-        $Script:IrfanView_Language = $WPFBox_IrfanView_Language.SelectedIndex
-        $Script:MSOffice_Language = $WPFBox_MSOffice_Language.SelectedIndex
-        $Script:MS365Apps_Path = $WPFTextBox_Filename.Text
-        $Script:MSEdgeWebView2_Architecture = $WPFBox_MSEdgeWebView2_Architecture.SelectedIndex
-        $Script:MindView7_Language = $WPFBox_MindView7_Language.SelectedIndex
-        $Script:MSOfficeVersion = $WPFBox_MSOffice.SelectedIndex
-        $Script:LogMeInGoToMeeting_Installer = $WPFBox_LogMeInGoToMeeting_Installer.SelectedIndex
-        $Script:MSAzureDataStudio_Installer = $WPFBox_MSAzureDataStudio_Installer.SelectedIndex
-        $Script:MSVisualStudioCode_Installer = $WPFBox_MSVisualStudioCode_Installer.SelectedIndex
-        $Script:MS365Apps_Installer = $WPFBox_MS365Apps_Installer.SelectedIndex
-        $Script:MSTeams_Installer = $WPFBox_MSTeams_Installer.SelectedIndex
-        $Script:Zoom_Installer = $WPFBox_Zoom_Installer.SelectedIndex
-        $Script:MSOneDrive_Installer = $WPFBox_MSOneDrive_Installer.SelectedIndex
-        $Script:Slack_Installer = $WPFBox_Slack_Installer.SelectedIndex
-        $Script:pdfforgePDFCreatorChannel = $WPFBox_pdfforgePDFCreator.SelectedIndex
-        $Script:TotalCommander_Architecture = $WPFBox_TotalCommander_Architecture.SelectedIndex
-        $Script:MSVisualCPlusPlusRuntime_Architecture = $WPFBox_MSVisualCPlusPlusRuntime_Architecture.SelectedIndex
-        $Script:MSVisualCPlusPlusRuntimeRelease = 1
-        $Script:MSOffice_Visio_Language = $WPFBox_MSOffice_Visio_Language.SelectedIndex
-        $Script:MSOffice_Project_Language = $WPFBox_MSOffice_Project_Language.SelectedIndex
-        $Script:Zoom_Architecture = $WPFBox_Zoom_Architecture.SelectedIndex
-        $Script:CiscoWebexTeamsClient = $WPFBox_CiscoWebexTeams.SelectedIndex
-        $Script:AdobeProDC_Architecture = $WPFBox_AdobeProDC_Architecture.SelectedIndex
-        $Script:GoogleChromeChannel = $WPFBox_GoogleChrome.SelectedIndex
-        $Script:OpenJDKPackage = $WPFBox_OpenJDK.SelectedIndex
-        $Script:PaintDotNet_Architecture = $WPFBox_PaintDotNet_Architecture.SelectedIndex
-        $Script:WinRAR_Architecture = $WPFBox_WinRAR_Architecture.SelectedIndex
-        $Script:WinRAR_Language = $WPFBox_WinRAR_Language.SelectedIndex
-        $Script:WinRARChannel = $WPFBox_WinRAR.SelectedIndex
-        $Script:MozillaThunderbird_Architecture = $WPFBox_MozillaThunderbird_Architecture.SelectedIndex
-        $Script:MozillaThunderbird_Language = $WPFBox_MozillaThunderbird_Language.SelectedIndex
-        $Script:MSAzureDataStudio_Architecture = $WPFBox_MSAzureDataStudio_Architecture.SelectedIndex
-        $Script:TeamViewer_Architecture = $WPFBox_TeamViewer_Architecture.SelectedIndex
-        $Script:Ditto_Architecture = $WPFBox_Ditto_Architecture.SelectedIndex
-        $Script:Ditto_Channel = $WPFBox_Ditto.SelectedIndex
-        $Script:OperaBrowser_Architecture = $WPFBox_OperaBrowser_Architecture.SelectedIndex
-        $Script:ControlUpEdgeDX_Installer = $WPFBox_ControlUpEdgeDX_Installer.SelectedIndex
-        $Script:BISF_Tools = $WPFBox_BISF_Tools.SelectedIndex
-        $Script:ControlUpRemoteDXEUC = $WPFBox_ControlUpRemoteDX.SelectedIndex
-        $Script:ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
-        $Script:ControlUpEdgeDXDevRegCode = $WPFTextBox_ControlUpEdgeDXDevRegCode.Text
-        $Script:ControlUpEdgeDXTenantName = $WPFTextBox_ControlUpEdgeDXTenantName.Text
-        $Script:AdoptOpenJDKVersion = $WPFBox_AdoptOpenJDK.SelectedIndex
-        $Script:AdoptOpenJDK_Architecture = $WPFBox_AdoptOpenJDK_Architecture.SelectedIndex
-        $Script:OpenWebStart_Architecture = $WPFBox_OpenWebStart_Architecture.SelectedIndex
-        $Script:MSTeamsNew_Architecture = $WPFBox_MSTeamsNew_Architecture.SelectedIndex
-        
+        Sync-GuiVariablesFromControls
         # Write LastSetting.txt or -GUIFile Parameter file to get the settings of the last session. (AddScript)
-        $Language,$Architecture,$CitrixWorkspaceAppRelease,$MS365AppsChannel,$MSOneDriveRing,$MSTeamsRing,$FirefoxChannel,$TreeSizeType,$7ZIP,$AdobeProDC,$AdobeReaderDC,$BISF,$Citrix_Hypervisor_Tools,$Citrix_WorkspaceApp,$Filezilla,$Firefox,$Foxit_Reader,$MSFSLogix,$GoogleChrome,$Greenshot,$KeePass,$mRemoteNG,$MS365Apps,$MSEdge,$MSOffice,$MSOneDrive,$MSTeams,$NotePadPlusPlus,$OpenJDK,$OracleJava8,$TreeSize,$VLCPlayer,$VMwareTools,$WinSCP,$Download,$Install,$IrfanView,$MSTeamsNoAutoStart,$deviceTRUST,$MSDotNetFramework,$MSDotNetFrameworkChannel,$MSPowerShell,$MSPowerShellRelease,$RemoteDesktopManager,$RemoteDesktopManagerType,$Slack,$Wireshark,$ShareX,$Zoom,$ZoomCitrixClient,$deviceTRUSTPackage,$MSEdgeChannel,$GIMP,$MSPowerToys,$MSVisualStudio,$MSVisualStudioCode,$MSVisualStudioCodeChannel,$PaintDotNet,$Putty,$TeamViewer,$Installer,$MSVisualStudioEdition,$PuttyChannel,$MSAzureDataStudio,$MSAzureDataStudioChannel,$ImageGlass,$MSFSLogixChannel,$ControlUpEdgeDX,$1Password,$SumatraPDF,$ControlUpAgent,$OperaBrowserChannel,$ControlUpConsole,$MSSQLServerManagementStudio,$MSWindowsApp,$MSWindowsAppChannel,$MSPowerBIDesktop,$RDAnalyzer,$CiscoWebexTeams,$CitrixFiles,$FoxitPDFEditor,$GitForWindows,$LogMeInGoToMeeting,$MSAzureCLI,$MSPowerBIReportBuilder,$MSSysinternals,$NMap,$PeaZip,$TechSmithCamtasia,$TechSmithSnagit,$WinMerge,$WhatIf,$CleanUp,$7Zip_Architecture,$AdobeReaderDC_Architecture,$AdobeReaderDC_Language,$CiscoWebexTeams_Architecture,$CitrixHypervisorTools_Architecture,$ControlUpAgent_Architecture,$deviceTRUST_Architecture,$FoxitPDFEditor_Language,$FoxitReader_Language,$GitForWindows_Architecture,$GoogleChrome_Architecture,$ImageGlass_Architecture,$IrfanView_Architecture,$Keepass_Language,$MSDotNetFramework_Architecture,$MS365Apps_Architecture,$MS365Apps_Language,$MS365Apps_Visio,$MS365Apps_Visio_Language,$MS365Apps_Project,$MS365Apps_Project_Language,$MSWindowsApp_Architecture,$MSEdge_Architecture,$MSFSLogix_Architecture,$MSOffice_Architecture,$MSOneDrive_Architecture,$MSPowerBIDesktop_Architecture,$MSPowerShell_Architecture,$MSSQLServerManagementStudio_Language,$MSTeams_Architecture,$MSVisualStudioCode_Architecture,$Firefox_Architecture,$Firefox_Language,$NotePadPlusPlus_Architecture,$OpenJDK_Architecture,$OracleJava8_Architecture,$PeaZip_Architecture,$Putty_Architecture,$Slack_Architecture,$SumatraPDF_Architecture,$TechSmithSnagIt_Architecture,$VLCPlayer_Architecture,$VMwareTools_Architecture,$WinMerge_Architecture,$Wireshark_Architecture,$IrfanView_Language,$MSOffice_Language,$MSEdgeWebView2,$MSEdgeWebView2_Architecture,$AutodeskDWGTrueView,$MindView7,$MindView7_Language,$PDFsam,$MSOfficeVersion,$OpenShellMenu,$PDFForgeCreator,$TotalCommander,$LogMeInGoToMeeting_Installer,$MSAzureDataStudio_Installer,$MSVisualStudioCode_Installer,$MS365Apps_Installer,$Zoom_Architecture,$MSTeams_Installer,$Zoom_Installer,$MSOneDrive_Installer,$Slack_Installer,$pdfforgePDFCreatorChannel,$TotalCommander_Architecture,$Repository,$CleanUpStartMenu,$MSVisualCPlusPlusRuntime,$MSVisualCPlusPlusRuntimeRelease,$MSVisualCPlusPlusRuntime_Architecture,$MSOffice_Visio,$MSOffice_Visio_Language,$MSOffice_Project,$MSOffice_Project_Language,$CiscoWebexTeamsClient,$BISF_Tools,$MozillaThunderbird,$PDF24Creator,$WinRAR,$AdobeProDC_Architecture,$GoogleChromeChannel,$OpenJDKPackage,$PaintDotNet_Architecture,$WinRAR_Architecture,$WinRAR_Language,$WinRARChannel,$MozillaThunderbird_Architecture,$MozillaThunderbird_Language,$MSAzureDataStudio_Architecture,$TeamViewer_Architecture,$OperaBrowser,$OperaBrowser_Architecture,$Ditto,$Ditto_Architecture,$Ditto_Channel,$XCA,$ControlUpEdgeDX_Installer,$ControlUpRemoteDX,$IISCrypto,$Screenpresso,$Hash,$NoDesktopIcon,$ControlUpRemoteDXEUC,$MSTeamsAVD,$AdoptOpenJDK,$AdoptOpenJDKVersion,$Bloomberg,$GoogleDrive,$JabraDirect,$AdoptOpenJDKIcedTeaWeb,$OpenWebStart,$AdoptOpenJDK_Architecture,$OpenWebStart_Architecture,$WindowsUpdate,$MSTeamsNew,$MSTeamsAVDNew,$MobaXterm,$MSTeamsNew_Architecture,$Download365 | out-file -filepath "$PSScriptRoot\$GUIfile"
+        Write-GuiSettingsFile
         
         # Write ControlUp data in the files.
         $ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
@@ -8390,7 +8338,9 @@ $inputXML = @"
                         5 { $MS365AppsChannelClear = 'Semi-Annual Channel'}
                     }
                     If (!(Test-Path -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear")) {New-Item -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" | Out-Null
                     Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft 365 Apps $MS365AppsChannelClear folder."
                     Write-Output ""
                 }
@@ -8402,7 +8352,9 @@ $inputXML = @"
                     }
                     $OfficePath = "Microsoft Office " + $MSOfficeChannelClear
                     If (!(Test-Path -Path "$PSScriptRoot\$OfficePath")) {New-Item -Path "$PSScriptRoot\$OfficePath" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\$OfficePath\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$OfficePath\install.xml" | Out-Null
                 }
                 Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft Office $MSOfficeChannelClear folder."
                 Write-Output ""
@@ -8462,338 +8414,9 @@ $inputXML = @"
 
     # Button Save (AddScript)
     $WPFButton_Save.Add_Click({
-        If ($WPFCheckbox_Download.IsChecked -eq $True) {$Script:Download = 1}
-        Else {$Script:Download = 0}
-        If ($WPFCheckbox_Install.IsChecked -eq $True) {$Script:Install = 1}
-        Else {$Script:Install = 0}
-        If ($WPFCheckbox_7Zip.IsChecked -eq $true) {$Script:7ZIP = 1}
-        Else {$Script:7ZIP = 0}
-        If ($WPFCheckbox_AdobeProDC.IsChecked -eq $true) {$Script:AdobeProDC = 1}
-        Else {$Script:AdobeProDC = 0}
-        If ($WPFCheckbox_AdobeReaderDC.IsChecked -eq $true) {$Script:AdobeReaderDC = 1}
-        Else {$Script:AdobeReaderDC = 0}
-        If ($WPFCheckbox_BISF.IsChecked -eq $true) {$Script:BISF = 1}
-        Else {$Script:BISF = 0}
-        If ($WPFCheckbox_CitrixHypervisorTools.IsChecked -eq $true) {$Script:Citrix_Hypervisor_Tools = 1}
-        Else {$Script:Citrix_Hypervisor_Tools = 0}
-        If ($WPFCheckbox_CitrixWorkspaceApp.IsChecked -eq $true) {$Script:Citrix_WorkspaceApp = 1}
-        Else {$Script:Citrix_WorkspaceApp = 0}
-        If ($WPFCheckbox_Filezilla.IsChecked -eq $true) {$Script:Filezilla = 1}
-        Else {$Script:Filezilla = 0}
-        If ($WPFCheckbox_Firefox.IsChecked -eq $true) {$Script:Firefox = 1}
-        Else {$Script:Firefox = 0}
-        If ($WPFCheckbox_MSFSLogix.IsChecked -eq $true) {$Script:MSFSLogix = 1}
-        Else {$Script:MSFSLogix = 0}
-        If ($WPFCheckbox_FoxitReader.Ischecked -eq $true) {$Script:Foxit_Reader = 1}
-        Else {$Script:Foxit_Reader = 0}
-        If ($WPFCheckbox_GoogleChrome.ischecked -eq $true) {$Script:GoogleChrome = 1}
-        Else {$Script:GoogleChrome = 0}
-        If ($WPFCheckbox_Greenshot.ischecked -eq $true) {$Script:Greenshot = 1}
-        Else {$Script:Greenshot = 0}
-        If ($WPFCheckbox_IrfanView.ischecked -eq $true) {$Script:IrfanView = 1}
-        Else {$Script:IrfanView = 0}
-        If ($WPFCheckbox_KeePass.ischecked -eq $true) {$Script:KeePass = 1}
-        Else {$Script:KeePass = 0}
-        If ($WPFCheckbox_mRemoteNG.ischecked -eq $true) {$Script:mRemoteNG = 1}
-        Else {$Script:mRemoteNG = 0}
-        If ($WPFCheckbox_MS365Apps.ischecked -eq $true) {$Script:MS365Apps = 1}
-        Else {$Script:MS365Apps = 0}
-        If ($WPFCheckbox_MSEdge.ischecked -eq $true) {$Script:MSEdge = 1}
-        Else {$Script:MSEdge = 0}
-        If ($WPFCheckbox_MSEdge_Force.ischecked -eq $true) {$Script:MSEdgeForce = 1}
-        Else {$Script:MSEdgeForce = 0}
-        If ($WPFCheckbox_MSEdgeWebView2.ischecked -eq $true) {$Script:MSEdgeWebView2 = 1}
-        Else {$Script:MSEdgeWebView2 = 0}
-        If ($WPFCheckbox_MSOffice.ischecked -eq $true) {$Script:MSOffice = 1}
-        Else {$Script:MSOffice = 0}
-        If ($WPFCheckbox_MSOneDrive.ischecked -eq $true) {$Script:MSOneDrive = 1}
-        Else {$Script:MSOneDrive = 0}
-        If ($WPFCheckbox_MSTeams.ischecked -eq $true) {$Script:MSTeams = 1}
-        Else {$Script:MSTeams = 0}
-        If ($WPFCheckbox_NotePadPlusPlus.ischecked -eq $true) {$Script:NotePadPlusPlus = 1}
-        Else {$Script:NotePadPlusPlus = 0}
-        If ($WPFCheckbox_OpenJDK.ischecked -eq $true) {$Script:OpenJDK = 1}
-        Else {$Script:OpenJDK = 0}
-        If ($WPFCheckbox_OracleJava8.ischecked -eq $true) {$Script:OracleJava8 = 1}
-        Else {$Script:OracleJava8 = 0}
-        If ($WPFCheckbox_TreeSize.ischecked -eq $true) {$Script:TreeSize = 1}
-        Else {$Script:TreeSize = 0}
-        If ($WPFCheckbox_VLCPlayer.ischecked -eq $true) {$Script:VLCPlayer = 1}
-        Else {$Script:VLCPlayer = 0}
-        If ($WPFCheckbox_VMwareTools.ischecked -eq $true) {$Script:VMwareTools = 1}
-        Else {$Script:VMwareTools = 0}
-        If ($WPFCheckbox_WinSCP.ischecked -eq $true) {$Script:WinSCP = 1}
-        Else {$Script:WinSCP = 0}        
-        If ($WPFCheckbox_MSTeams_No_AutoStart.ischecked -eq $true) {$Script:MSTeamsNoAutoStart = 1}
-        Else {$Script:MSTeamsNoAutoStart = 0}
-        If ($WPFCheckbox_deviceTRUST.ischecked -eq $true) {$Script:deviceTRUST = 1}
-        Else {$Script:deviceTRUST = 0}
-        If ($WPFCheckbox_MSDotNetFramework.ischecked -eq $true) {$Script:MSDotNetFramework = 1}
-        Else {$Script:MSDotNetFramework = 0}
-        If ($WPFCheckbox_MSPowerShell.ischecked -eq $true) {$Script:MSPowerShell = 1}
-        Else {$Script:MSPowerShell = 0}
-        If ($WPFCheckbox_RemoteDesktopManager.ischecked -eq $true) {$Script:RemoteDesktopManager = 1}
-        Else {$Script:RemoteDesktopManager = 0}
-        If ($WPFCheckbox_Slack.ischecked -eq $true) {$Script:Slack = 1}
-        Else {$Script:Slack = 0}
-        If ($WPFCheckbox_ShareX.ischecked -eq $true) {$Script:ShareX = 1}
-        Else {$Script:ShareX = 0}
-        If ($WPFCheckbox_Zoom.ischecked -eq $true) {$Script:Zoom = 1}
-        Else {$Script:Zoom = 0}
-        If ($WPFCheckbox_GIMP.ischecked -eq $true) {$Script:GIMP = 1}
-        Else {$Script:GIMP = 0}
-        If ($WPFCheckbox_MSPowerToys.ischecked -eq $true) {$Script:MSPowerToys = 1}
-        Else {$Script:MSPowerToys = 0}
-        If ($WPFCheckbox_MSVisualStudio.ischecked -eq $true) {$Script:MSVisualStudio = 1}
-        Else {$Script:MSVisualStudio = 0}
-        If ($WPFCheckbox_MSVisualStudioCode.ischecked -eq $true) {$Script:MSVisualStudioCode = 1}
-        Else {$Script:MSVisualStudioCode = 0}
-        If ($WPFCheckbox_PaintDotNet.ischecked -eq $true) {$Script:PaintDotNet = 1}
-        Else {$Script:PaintDotNet = 0}
-        If ($WPFCheckbox_Putty.ischecked -eq $true) {$Script:Putty = 1}
-        Else {$Script:Putty = 0}
-        If ($WPFCheckbox_TeamViewer.ischecked -eq $true) {$Script:TeamViewer = 1}
-        Else {$Script:TeamViewer = 0}
-        If ($WPFCheckbox_Wireshark.ischecked -eq $true) {$Script:Wireshark = 1}
-        Else {$Script:Wireshark = 0}
-        If ($WPFCheckbox_MSAzureDataStudio.ischecked -eq $true) {$Script:MSAzureDataStudio = 1}
-        Else {$Script:MSAzureDataStudio = 0}
-        If ($WPFCheckbox_ImageGlass.ischecked -eq $true) {$Script:ImageGlass = 1}
-        Else {$Script:ImageGlass = 0}
-        If ($WPFCheckbox_ControlUpEdgeDX.ischecked -eq $true) {$Script:ControlUpEdgeDX = 1}
-        Else {$Script:ControlUpEdgeDX = 0}
-        If ($WPFCheckbox_1Password.ischecked -eq $true) {$Script:1Password = 1}
-        Else {$Script:1Password = 0}
-        If ($WPFCheckbox_ControlUpAgent.ischecked -eq $true) {$Script:ControlUpAgent = 1}
-        Else {$Script:ControlUpAgent = 0}
-        If ($WPFCheckbox_ControlUpConsole.ischecked -eq $true) {$Script:ControlUpConsole = 1}
-        Else {$Script:ControlUpConsole = 0}
-        If ($WPFCheckbox_MSSQLServerManagementStudio.ischecked -eq $true) {$Script:MSSQLServerManagementStudio = 1}
-        Else {$Script:MSSQLServerManagementStudio = 0}
-        If ($WPFCheckbox_MSWindowsApp.ischecked -eq $true) {$Script:MSWindowsApp = 1}
-        Else {$Script:MSWindowsApp = 0}
-        If ($WPFCheckbox_MSPowerBIDesktop.ischecked -eq $true) {$Script:MSPowerBIDesktop = 1}
-        Else {$Script:MSPowerBIDesktop = 0}
-        If ($WPFCheckbox_RDAnalyzer.ischecked -eq $true) {$Script:RDAnalyzer = 1}
-        Else {$Script:RDAnalyzer = 0}
-        If ($WPFCheckbox_SumatraPDF.ischecked -eq $true) {$Script:SumatraPDF = 1}
-        Else {$Script:SumatraPDF = 0}
-        If ($WPFCheckbox_CiscoWebexTeams.ischecked -eq $true) {$Script:CiscoWebexTeams = 1}
-        Else {$Script:CiscoWebexTeams = 0}
-        If ($WPFCheckbox_CitrixFiles.ischecked -eq $true) {$Script:CitrixFiles = 1}
-        Else {$Script:CitrixFiles = 0}
-        If ($WPFCheckbox_FoxitPDFEditor.ischecked -eq $true) {$Script:FoxitPDFEditor = 1}
-        Else {$Script:FoxitPDFEditor = 0}
-        If ($WPFCheckbox_GitForWindows.ischecked -eq $true) {$Script:GitForWindows = 1}
-        Else {$Script:GitForWindows = 0}
-        If ($WPFCheckbox_LogMeInGoToMeeting.ischecked -eq $true) {$Script:LogMeInGoToMeeting = 1}
-        Else {$Script:LogMeInGoToMeeting = 0}
-        If ($WPFCheckbox_MSAzureCLI.ischecked -eq $true) {$Script:MSAzureCLI = 1}
-        Else {$Script:MSAzureCLI = 0}
-        If ($WPFCheckbox_MSPowerBIReportBuilder.ischecked -eq $true) {$Script:MSPowerBIReportBuilder = 1}
-        Else {$Script:MSPowerBIReportBuilder = 0}
-        If ($WPFCheckbox_MSSysinternals.ischecked -eq $true) {$Script:MSSysinternals = 1}
-        Else {$Script:MSSysinternals = 0}
-        If ($WPFCheckbox_Nmap.ischecked -eq $true) {$Script:Nmap = 1}
-        Else {$Script:Nmap = 0}
-        If ($WPFCheckbox_PeaZip.ischecked -eq $true) {$Script:PeaZip = 1}
-        Else {$Script:PeaZip = 0}
-        If ($WPFCheckbox_TechSmithCamtasia.ischecked -eq $true) {$Script:TechSmithCamtasia = 1}
-        Else {$Script:TechSmithCamtasia = 0}
-        If ($WPFCheckbox_TechSmithSnagIt.ischecked -eq $true) {$Script:TechSmithSnagIt = 1}
-        Else {$Script:TechSmithSnagIt = 0}
-        If ($WPFCheckbox_WinMerge.ischecked -eq $true) {$Script:WinMerge = 1}
-        Else {$Script:WinMerge = 0}
-        If ($WPFCheckbox_WhatIf.ischecked -eq $true) {$Script:WhatIf = 1}
-        Else {$Script:WhatIf = 0}
-        If ($WPFCheckbox_CleanUp.ischecked -eq $true) {$Script:CleanUp = 1}
-        Else {$Script:CleanUp = 0}
-        If ($WPFCheckbox_MS365Apps_Visio_Detail.ischecked -eq $true) {$Script:MS365Apps_Visio = 1}
-        Else {$Script:MS365Apps_Visio = 0}
-        If ($WPFCheckbox_MS365Apps_Project_Detail.ischecked -eq $true) {$Script:MS365Apps_Project = 1}
-        Else {$Script:MS365Apps_Project = 0}
-        If ($WPFCheckbox_AutodeskDWGTrueView.ischecked -eq $true) {$Script:AutodeskDWGTrueView = 1}
-        Else {$Script:AutodeskDWGTrueView = 0}
-        If ($WPFCheckbox_MindView7.ischecked -eq $true) {$Script:MindView7 = 1}
-        Else {$Script:MindView7 = 0}
-        If ($WPFCheckbox_PDFsam.ischecked -eq $true) {$Script:PDFsam = 1}
-        Else {$Script:PDFsam = 0}
-        If ($WPFCheckbox_OpenShellMenu.ischecked -eq $true) {$Script:OpenShellMenu = 1}
-        Else {$Script:OpenShellMenu = 0}
-        If ($WPFCheckbox_PDFForgeCreator.ischecked -eq $true) {$Script:PDFForgeCreator = 1}
-        Else {$Script:PDFForgeCreator = 0}
-        If ($WPFCheckbox_TotalCommander.ischecked -eq $true) {$Script:TotalCommander = 1}
-        Else {$Script:TotalCommander = 0}
-        If ($WPFCheckbox_Repository.ischecked -eq $true) {$Script:Repository = 1}
-        Else {$Script:Repository = 0}
-        If ($WPFCheckbox_CleanUpStartMenu.ischecked -eq $true) {$Script:CleanUpStartMenu = 1}
-        Else {$Script:CleanUpStartMenu = 0}
-        If ($WPFCheckbox_MSVisualCPlusPlusRuntime.ischecked -eq $true) {$Script:MSVisualCPlusPlusRuntime = 1}
-        Else {$Script:MSVisualCPlusPlusRuntime = 0}
-        If ($WPFCheckbox_MSOffice_Visio_Detail.ischecked -eq $true) {$Script:MSOffice_Visio = 1}
-        Else {$Script:MSOffice_Visio = 0}
-        If ($WPFCheckbox_MSOffice_Project_Detail.ischecked -eq $true) {$Script:MSOffice_Project = 1}
-        Else {$Script:MSOffice_Project = 0}
-        If ($WPFCheckbox_MozillaThunderbird.ischecked -eq $true) {$Script:MozillaThunderbird = 1}
-        Else {$Script:MozillaThunderbird = 0}
-        If ($WPFCheckbox_PDF24Creator.ischecked -eq $true) {$Script:PDF24Creator = 1}
-        Else {$Script:PDF24Creator = 0}
-        If ($WPFCheckbox_WinRAR.ischecked -eq $true) {$Script:WinRAR = 1}
-        Else {$Script:WinRAR = 0}
-        If ($WPFCheckbox_Ditto.ischecked -eq $true) {$Script:Ditto = 1}
-        Else {$Script:Ditto = 0}
-        If ($WPFCheckbox_OperaBrowser.ischecked -eq $true) {$Script:OperaBrowser = 1}
-        Else {$Script:OperaBrowser = 0}
-        If ($WPFCheckbox_XCA.ischecked -eq $true) {$Script:XCA = 1}
-        Else {$Script:XCA = 0}
-        If ($WPFCheckbox_IISCrypto.ischecked -eq $true) {$Script:IISCrypto = 1}
-        Else {$Script:IISCrypto = 0}
-        If ($WPFCheckbox_Screenpresso.ischecked -eq $true) {$Script:Screenpresso = 1}
-        Else {$Script:Screenpresso = 0}
-        If ($WPFCheckbox_ControlUpRemoteDX.ischecked -eq $true) {$Script:ControlUpRemoteDX = 1}
-        Else {$Script:ControlUpRemoteDX = 0}
-        If ($WPFCheckbox_Hash.ischecked -eq $true) {$Script:Hash = 1}
-        Else {$Script:Hash = 0}
-        If ($WPFCheckbox_NoDesktopIcon.ischecked -eq $true) {$Script:NoDesktopIcon = 1}
-        Else {$Script:NoDesktopIcon = 0}
-        If ($WPFCheckbox_MSTeamsAVD.ischecked -eq $true) {$Script:MSTeamsAVD = 1}
-        Else {$Script:MSTeamsAVD = 0}
-        If ($WPFCheckbox_AdoptOpenJDK.ischecked -eq $true) {$Script:AdoptOpenJDK = 1}
-        Else {$Script:AdoptOpenJDK = 0}
-        If ($WPFCheckbox_Bloomberg.ischecked -eq $true) {$Script:Bloomberg = 1}
-        Else {$Script:Bloomberg = 0}
-        If ($WPFCheckbox_GoogleDrive.ischecked -eq $true) {$Script:GoogleDrive = 1}
-        Else {$Script:GoogleDrive = 0}
-        If ($WPFCheckbox_JabraDirect.ischecked -eq $true) {$Script:JabraDirect = 1}
-        Else {$Script:JabraDirect = 0}
-        If ($WPFCheckbox_AdoptOpenJDKIcedTeaWeb.ischecked -eq $true) {$Script:AdoptOpenJDKIcedTeaWeb = 1}
-        Else {$Script:AdoptOpenJDKIcedTeaWeb = 0}
-        If ($WPFCheckbox_OpenWebStart.ischecked -eq $true) {$Script:OpenWebStart = 1}
-        Else {$Script:OpenWebStart = 0}
-        If ($WPFCheckbox_WindowsUpdate.ischecked -eq $true) {$Script:WindowsUpdate = 1}
-        Else {$Script:WindowsUpdate = 0}
-        If ($WPFCheckbox_MSTeamsNew.ischecked -eq $true) {$Script:MSTeamsNew = 1}
-        Else {$Script:MSTeamsNew = 0}
-        If ($WPFCheckbox_MSTeamsAVDNew.ischecked -eq $true) {$Script:MSTeamsAVDNew = 1}
-        Else {$Script:MSTeamsAVDNew = 0}
-        If ($WPFCheckbox_MobaXterm.ischecked -eq $true) {$Script:MobaXterm = 1}
-        Else {$Script:MobaXterm = 0}
-        If ($WPFCheckbox_Download365.ischecked -eq $true) {$Script:Download365 = 1}
-        Else {$Script:Download365 = 0}
-        $Script:Language = $WPFBox_Language.SelectedIndex
-        $Script:Architecture = $WPFBox_Architecture.SelectedIndex
-        $Script:Installer = $WPFBox_Installer.SelectedIndex
-        $Script:FirefoxChannel = $WPFBox_Firefox.SelectedIndex
-        $Script:CitrixWorkspaceAppRelease = $WPFBox_CitrixWorkspaceApp.SelectedIndex
-        $Script:MS365AppsChannel = $WPFBox_MS365Apps.SelectedIndex
-        $Script:MSOneDriveRing = $WPFBox_MSOneDrive.SelectedIndex
-        $Script:MSTeamsRing = $WPFBox_MSTeams.SelectedIndex
-        $Script:TreeSizeType = $WPFBox_TreeSize.SelectedIndex
-        $Script:MSDotNetFrameworkChannel = $WPFBox_MSDotNetFramework.SelectedIndex
-        $Script:MSPowerShellRelease = $WPFBox_MSPowerShell.SelectedIndex
-        $Script:RemoteDesktopManagerType = $WPFBox_RemoteDesktopManager.SelectedIndex
-        $Script:ZoomCitrixClient = $WPFBox_Zoom.SelectedIndex
-        $Script:deviceTRUSTPackage = $WPFBox_deviceTRUST.SelectedIndex
-        $Script:MSEdgeChannel = $WPFBox_MSEdge.SelectedIndex
-        $Script:MSVisualStudioCodeChannel = $WPFBox_MSVisualStudioCode.SelectedIndex
-        $Script:MSVisualStudioEdition = $WPFBox_MSVisualStudio.SelectedIndex
-        $Script:PuttyChannel = $WPFBox_Putty.SelectedIndex
-        $Script:MSAzureDataStudioChannel = $WPFBox_MSAzureDataStudio.SelectedIndex
-        $Script:MSFSLogixChannel = $WPFBox_MSFSLogix.SelectedIndex
-        $Script:OperaBrowserChannel = $WPFBox_OperaBrowser.SelectedIndex
-        $Script:MSWindowsAppChannel = $WPFBox_MSWindowsApp.SelectedIndex
-        $Script:7Zip_Architecture = $WPFBox_7Zip_Architecture.SelectedIndex
-        $Script:AdobeReaderDC_Architecture = $WPFBox_AdobeReaderDC_Architecture.SelectedIndex
-        $Script:AdobeReaderDC_Language = $WPFBox_AdobeReaderDC_Language.SelectedIndex
-        $Script:CiscoWebexTeams_Architecture = $WPFBox_CiscoWebexTeams_Architecture.SelectedIndex
-        $Script:CitrixHypervisorTools_Architecture = $WPFBox_CitrixHypervisorTools_Architecture.SelectedIndex
-        $Script:ControlUpAgent_Architecture = $WPFBox_ControlUpAgent_Architecture.SelectedIndex
-        $Script:deviceTRUST_Architecture = $WPFBox_deviceTRUST_Architecture.SelectedIndex
-        $Script:FoxitPDFEditor_Language = $WPFBox_FoxitPDFEditor_Language.SelectedIndex
-        $Script:FoxitReader_Language = $WPFBox_FoxitReader_Language.SelectedIndex
-        $Script:GitForWindows_Architecture = $WPFBox_GitForWindows_Architecture.SelectedIndex
-        $Script:GoogleChrome_Architecture = $WPFBox_GoogleChrome_Architecture.SelectedIndex
-        $Script:ImageGlass_Architecture = $WPFBox_ImageGlass_Architecture.SelectedIndex
-        $Script:IrfanView_Architecture = $WPFBox_IrfanView_Architecture.SelectedIndex
-        $Script:Keepass_Language = $WPFBox_KeePass_Language.SelectedIndex
-        $Script:MSDotNetFramework_Architecture = $WPFBox_MSDotNetFramework_Architecture.SelectedIndex
-        $Script:MS365Apps_Architecture = $WPFBox_MS365Apps_Architecture.SelectedIndex
-        $Script:MS365Apps_Language = $WPFBox_MS365Apps_Language.SelectedIndex
-        $Script:MS365Apps_Visio_Language = $WPFBox_MS365Apps_Visio_Language.SelectedIndex
-        $Script:MS365Apps_Project_Language = $WPFBox_MS365Apps_Project_Language.SelectedIndex
-        $Script:MSWindowsApp_Architecture = $WPFBox_MSWindowsApp_Architecture.SelectedIndex
-        $Script:MSEdge_Architecture = $WPFBox_MSEdge_Architecture.SelectedIndex
-        $Script:MSFSLogix_Architecture = $WPFBox_MSFSLogix_Architecture.SelectedIndex
-        $Script:MSOffice_Architecture = $WPFBox_MSOffice_Architecture.SelectedIndex
-        $Script:MSOneDrive_Architecture = $WPFBox_MSOneDrive_Architecture.SelectedIndex
-        $Script:MSPowerBIDesktop_Architecture = $WPFBox_MSPowerBIDesktop_Architecture.SelectedIndex
-        $Script:MSPowerShell_Architecture = $WPFBox_MSPowerShell_Architecture.SelectedIndex
-        $Script:MSSQLServerManagementStudio_Language = $WPFBox_MSSQLServerManagementStudio_Language.SelectedIndex
-        $Script:MSTeams_Architecture = $WPFBox_MSTeams_Architecture.SelectedIndex
-        $Script:MSVisualStudioCode_Architecture = $WPFBox_MSVisualStudioCode_Architecture.SelectedIndex
-        $Script:Firefox_Architecture = $WPFBox_Firefox_Architecture.SelectedIndex
-        $Script:Firefox_Language = $WPFBox_Firefox_Language.SelectedIndex
-        $Script:NotePadPlusPlus_Architecture = $WPFBox_NotepadPlusPlus_Architecture.SelectedIndex
-        $Script:OpenJDK_Architecture = $WPFBox_OpenJDK_Architecture.SelectedIndex
-        $Script:OracleJava8_Architecture = $WPFBox_OracleJava8_Architecture.SelectedIndex
-        $Script:PeaZip_Architecture = $WPFBox_PeaZip_Architecture.SelectedIndex
-        $Script:Putty_Architecture = $WPFBox_Putty_Architecture.SelectedIndex
-        $Script:Slack_Architecture = $WPFBox_Slack_Architecture.SelectedIndex
-        $Script:SumatraPDF_Architecture = $WPFBox_SumatraPDF_Architecture.SelectedIndex
-        $Script:TechSmithSnagIt_Architecture = $WPFBox_TechSmithSnagIT_Architecture.SelectedIndex
-        $Script:VLCPlayer_Architecture = $WPFBox_VLCPlayer_Architecture.SelectedIndex
-        $Script:VMwareTools_Architecture = $WPFBox_VMwareTools_Architecture.SelectedIndex
-        $Script:WinMerge_Architecture = $WPFBox_WinMerge_Architecture.SelectedIndex
-        $Script:Wireshark_Architecture = $WPFBox_Wireshark_Architecture.SelectedIndex
-        $Script:IrfanView_Language = $WPFBox_IrfanView_Language.SelectedIndex
-        $Script:MSOffice_Language = $WPFBox_MSOffice_Language.SelectedIndex
-        $Script:MS365Apps_Path = $WPFTextBox_Filename.Text
-        $Script:MSEdgeWebView2_Architecture = $WPFBox_MSEdgeWebView2_Architecture.SelectedIndex
-        $Script:MindView7_Language = $WPFBox_MindView7_Language.SelectedIndex
-        $Script:MSOfficeVersion = $WPFBox_MSOffice.SelectedIndex
-        $Script:LogMeInGoToMeeting_Installer = $WPFBox_LogMeInGoToMeeting_Installer.SelectedIndex
-        $Script:MSAzureDataStudio_Installer = $WPFBox_MSAzureDataStudio_Installer.SelectedIndex
-        $Script:MSVisualStudioCode_Installer = $WPFBox_MSVisualStudioCode_Installer.SelectedIndex
-        $Script:MS365Apps_Installer = $WPFBox_MS365Apps_Installer.SelectedIndex
-        $Script:MSTeams_Installer = $WPFBox_MSTeams_Installer.SelectedIndex
-        $Script:Zoom_Installer = $WPFBox_Zoom_Installer.SelectedIndex
-        $Script:MSOneDrive_Installer = $WPFBox_MSOneDrive_Installer.SelectedIndex
-        $Script:Slack_Installer = $WPFBox_Slack_Installer.SelectedIndex
-        $Script:pdfforgePDFCreatorChannel = $WPFBox_pdfforgePDFCreator.SelectedIndex
-        $Script:TotalCommander_Architecture = $WPFBox_TotalCommander_Architecture.SelectedIndex
-        $Script:MSVisualCPlusPlusRuntime_Architecture = $WPFBox_MSVisualCPlusPlusRuntime_Architecture.SelectedIndex
-        $Script:MSVisualCPlusPlusRuntimeRelease = 1
-        $Script:MSOffice_Visio_Language = $WPFBox_MSOffice_Visio_Language.SelectedIndex
-        $Script:MSOffice_Project_Language = $WPFBox_MSOffice_Project_Language.SelectedIndex
-        $Script:Zoom_Architecture = $WPFBox_Zoom_Architecture.SelectedIndex
-        $Script:CiscoWebexTeamsClient = $WPFBox_CiscoWebexTeams.SelectedIndex
-        $Script:AdobeProDC_Architecture = $WPFBox_AdobeProDC_Architecture.SelectedIndex
-        $Script:GoogleChromeChannel = $WPFBox_GoogleChrome.SelectedIndex
-        $Script:OpenJDKPackage = $WPFBox_OpenJDK.SelectedIndex
-        $Script:PaintDotNet_Architecture = $WPFBox_PaintDotNet_Architecture.SelectedIndex
-        $Script:WinRAR_Architecture = $WPFBox_WinRAR_Architecture.SelectedIndex
-        $Script:WinRAR_Language = $WPFBox_WinRAR_Language.SelectedIndex
-        $Script:WinRARChannel = $WPFBox_WinRAR.SelectedIndex
-        $Script:MozillaThunderbird_Architecture = $WPFBox_MozillaThunderbird_Architecture.SelectedIndex
-        $Script:MozillaThunderbird_Language = $WPFBox_MozillaThunderbird_Language.SelectedIndex
-        $Script:MSAzureDataStudio_Architecture = $WPFBox_MSAzureDataStudio_Architecture.SelectedIndex
-        $Script:TeamViewer_Architecture = $WPFBox_TeamViewer_Architecture.SelectedIndex
-        $Script:Ditto_Architecture = $WPFBox_Ditto_Architecture.SelectedIndex
-        $Script:Ditto_Channel = $WPFBox_Ditto.SelectedIndex
-        $Script:OperaBrowser_Architecture = $WPFBox_OperaBrowser_Architecture.SelectedIndex
-        $Script:ControlUpEdgeDX_Installer = $WPFBox_ControlUpEdgeDX_Installer.SelectedIndex
-        $Script:BISF_Tools = $WPFBox_BISF_Tools.SelectedIndex
-        $Script:ControlUpRemoteDXEUC = $WPFBox_ControlUpRemoteDX.SelectedIndex
-        $Script:ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
-        $Script:ControlUpEdgeDXDevRegCode = $WPFTextBox_ControlUpEdgeDXDevRegCode.Text
-        $Script:ControlUpEdgeDXTenantName = $WPFTextBox_ControlUpEdgeDXTenantName.Text
-        $Script:AdoptOpenJDKVersion = $WPFBox_AdoptOpenJDK.SelectedIndex
-        $Script:AdoptOpenJDK_Architecture = $WPFBox_AdoptOpenJDK_Architecture.SelectedIndex
-        $Script:OpenWebStart_Architecture = $WPFBox_OpenWebStart_Architecture.SelectedIndex
-        $Script:MSTeamsNew_Architecture = $WPFBox_MSTeamsNew_Architecture.SelectedIndex
-
+        Sync-GuiVariablesFromControls
         # Write LastSetting.txt or -GUIFile Parameter file to get the settings of the last session. (AddScript)
-        $Language,$Architecture,$CitrixWorkspaceAppRelease,$MS365AppsChannel,$MSOneDriveRing,$MSTeamsRing,$FirefoxChannel,$TreeSizeType,$7ZIP,$AdobeProDC,$AdobeReaderDC,$BISF,$Citrix_Hypervisor_Tools,$Citrix_WorkspaceApp,$Filezilla,$Firefox,$Foxit_Reader,$MSFSLogix,$GoogleChrome,$Greenshot,$KeePass,$mRemoteNG,$MS365Apps,$MSEdge,$MSOffice,$MSOneDrive,$MSTeams,$NotePadPlusPlus,$OpenJDK,$OracleJava8,$TreeSize,$VLCPlayer,$VMwareTools,$WinSCP,$Download,$Install,$IrfanView,$MSTeamsNoAutoStart,$deviceTRUST,$MSDotNetFramework,$MSDotNetFrameworkChannel,$MSPowerShell,$MSPowerShellRelease,$RemoteDesktopManager,$RemoteDesktopManagerType,$Slack,$Wireshark,$ShareX,$Zoom,$ZoomCitrixClient,$deviceTRUSTPackage,$MSEdgeChannel,$GIMP,$MSPowerToys,$MSVisualStudio,$MSVisualStudioCode,$MSVisualStudioCodeChannel,$PaintDotNet,$Putty,$TeamViewer,$Installer,$MSVisualStudioEdition,$PuttyChannel,$MSAzureDataStudio,$MSAzureDataStudioChannel,$ImageGlass,$MSFSLogixChannel,$ControlUpEdgeDX,$1Password,$SumatraPDF,$ControlUpAgent,$OperaBrowserChannel,$ControlUpConsole,$MSSQLServerManagementStudio,$MSWindowsApp,$MSWindowsAppChannel,$MSPowerBIDesktop,$RDAnalyzer,$CiscoWebexTeams,$CitrixFiles,$FoxitPDFEditor,$GitForWindows,$LogMeInGoToMeeting,$MSAzureCLI,$MSPowerBIReportBuilder,$MSSysinternals,$NMap,$PeaZip,$TechSmithCamtasia,$TechSmithSnagit,$WinMerge,$WhatIf,$CleanUp,$7Zip_Architecture,$AdobeReaderDC_Architecture,$AdobeReaderDC_Language,$CiscoWebexTeams_Architecture,$CitrixHypervisorTools_Architecture,$ControlUpAgent_Architecture,$deviceTRUST_Architecture,$FoxitPDFEditor_Language,$FoxitReader_Language,$GitForWindows_Architecture,$GoogleChrome_Architecture,$ImageGlass_Architecture,$IrfanView_Architecture,$Keepass_Language,$MSDotNetFramework_Architecture,$MS365Apps_Architecture,$MS365Apps_Language,$MS365Apps_Visio,$MS365Apps_Visio_Language,$MS365Apps_Project,$MS365Apps_Project_Language,$MSWindowsApp_Architecture,$MSEdge_Architecture,$MSFSLogix_Architecture,$MSOffice_Architecture,$MSOneDrive_Architecture,$MSPowerBIDesktop_Architecture,$MSPowerShell_Architecture,$MSSQLServerManagementStudio_Language,$MSTeams_Architecture,$MSVisualStudioCode_Architecture,$Firefox_Architecture,$Firefox_Language,$NotePadPlusPlus_Architecture,$OpenJDK_Architecture,$OracleJava8_Architecture,$PeaZip_Architecture,$Putty_Architecture,$Slack_Architecture,$SumatraPDF_Architecture,$TechSmithSnagIt_Architecture,$VLCPlayer_Architecture,$VMwareTools_Architecture,$WinMerge_Architecture,$Wireshark_Architecture,$IrfanView_Language,$MSOffice_Language,$MSEdgeWebView2,$MSEdgeWebView2_Architecture,$AutodeskDWGTrueView,$MindView7,$MindView7_Language,$PDFsam,$MSOfficeVersion,$OpenShellMenu,$PDFForgeCreator,$TotalCommander,$LogMeInGoToMeeting_Installer,$MSAzureDataStudio_Installer,$MSVisualStudioCode_Installer,$MS365Apps_Installer,$Zoom_Architecture,$MSTeams_Installer,$Zoom_Installer,$MSOneDrive_Installer,$Slack_Installer,$pdfforgePDFCreatorChannel,$TotalCommander_Architecture,$Repository,$CleanUpStartMenu,$MSVisualCPlusPlusRuntime,$MSVisualCPlusPlusRuntimeRelease,$MSVisualCPlusPlusRuntime_Architecture,$MSOffice_Visio,$MSOffice_Visio_Language,$MSOffice_Project,$MSOffice_Project_Language,$CiscoWebexTeamsClient,$BISF_Tools,$MozillaThunderbird,$PDF24Creator,$WinRAR,$AdobeProDC_Architecture,$GoogleChromeChannel,$OpenJDKPackage,$PaintDotNet_Architecture,$WinRAR_Architecture,$WinRAR_Language,$WinRARChannel,$MozillaThunderbird_Architecture,$MozillaThunderbird_Language,$MSAzureDataStudio_Architecture,$TeamViewer_Architecture,$OperaBrowser,$OperaBrowser_Architecture,$Ditto,$Ditto_Architecture,$Ditto_Channel,$XCA,$ControlUpEdgeDX_Installer,$ControlUpRemoteDX,$IISCrypto,$Screenpresso,$Hash,$NoDesktopIcon,$ControlUpRemoteDXEUC,$MSTeamsAVD,$AdoptOpenJDK,$AdoptOpenJDKVersion,$Bloomberg,$GoogleDrive,$JabraDirect,$AdoptOpenJDKIcedTeaWeb,$OpenWebStart,$AdoptOpenJDK_Architecture,$OpenWebStart_Architecture,$WindowsUpdate,$MSTeamsNew,$MSTeamsAVDNew,$MobaXterm,$MSTeamsNew_Architecture,$Download365 | out-file -filepath "$PSScriptRoot\$GUIfile"
+        Write-GuiSettingsFile
 
         # Write ControlUp data in the files.
         $ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
@@ -8817,7 +8440,9 @@ $inputXML = @"
                         5 { $MS365AppsChannelClear = 'Semi-Annual Channel'}
                     }
                     If (!(Test-Path -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear")) {New-Item -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" | Out-Null
                     Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft 365 Apps $MS365AppsChannelClear folder."
                     Write-Output ""
                 }
@@ -8829,7 +8454,9 @@ $inputXML = @"
                     }
                     $OfficePath = "Microsoft Office " + $MSOfficeChannelClear
                     If (!(Test-Path -Path "$PSScriptRoot\$OfficePath")) {New-Item -Path "$PSScriptRoot\$OfficePath" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\$OfficePath\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$OfficePath\install.xml" | Out-Null
                 }
                 Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft Office $MSOfficeChannelClear folder."
                 Write-Output ""
@@ -8874,338 +8501,9 @@ $inputXML = @"
 
     # Button Save Detail (AddScript)
     $WPFButton_Save_Detail.Add_Click({
-        If ($WPFCheckbox_Download.IsChecked -eq $True) {$Script:Download = 1}
-        Else {$Script:Download = 0}
-        If ($WPFCheckbox_Install.IsChecked -eq $True) {$Script:Install = 1}
-        Else {$Script:Install = 0}
-        If ($WPFCheckbox_7Zip.IsChecked -eq $true) {$Script:7ZIP = 1}
-        Else {$Script:7ZIP = 0}
-        If ($WPFCheckbox_AdobeProDC.IsChecked -eq $true) {$Script:AdobeProDC = 1}
-        Else {$Script:AdobeProDC = 0}
-        If ($WPFCheckbox_AdobeReaderDC.IsChecked -eq $true) {$Script:AdobeReaderDC = 1}
-        Else {$Script:AdobeReaderDC = 0}
-        If ($WPFCheckbox_BISF.IsChecked -eq $true) {$Script:BISF = 1}
-        Else {$Script:BISF = 0}
-        If ($WPFCheckbox_CitrixHypervisorTools.IsChecked -eq $true) {$Script:Citrix_Hypervisor_Tools = 1}
-        Else {$Script:Citrix_Hypervisor_Tools = 0}
-        If ($WPFCheckbox_CitrixWorkspaceApp.IsChecked -eq $true) {$Script:Citrix_WorkspaceApp = 1}
-        Else {$Script:Citrix_WorkspaceApp = 0}
-        If ($WPFCheckbox_Filezilla.IsChecked -eq $true) {$Script:Filezilla = 1}
-        Else {$Script:Filezilla = 0}
-        If ($WPFCheckbox_Firefox.IsChecked -eq $true) {$Script:Firefox = 1}
-        Else {$Script:Firefox = 0}
-        If ($WPFCheckbox_MSFSLogix.IsChecked -eq $true) {$Script:MSFSLogix = 1}
-        Else {$Script:MSFSLogix = 0}
-        If ($WPFCheckbox_FoxitReader.Ischecked -eq $true) {$Script:Foxit_Reader = 1}
-        Else {$Script:Foxit_Reader = 0}
-        If ($WPFCheckbox_GoogleChrome.ischecked -eq $true) {$Script:GoogleChrome = 1}
-        Else {$Script:GoogleChrome = 0}
-        If ($WPFCheckbox_Greenshot.ischecked -eq $true) {$Script:Greenshot = 1}
-        Else {$Script:Greenshot = 0}
-        If ($WPFCheckbox_IrfanView.ischecked -eq $true) {$Script:IrfanView = 1}
-        Else {$Script:IrfanView = 0}
-        If ($WPFCheckbox_KeePass.ischecked -eq $true) {$Script:KeePass = 1}
-        Else {$Script:KeePass = 0}
-        If ($WPFCheckbox_mRemoteNG.ischecked -eq $true) {$Script:mRemoteNG = 1}
-        Else {$Script:mRemoteNG = 0}
-        If ($WPFCheckbox_MS365Apps.ischecked -eq $true) {$Script:MS365Apps = 1}
-        Else {$Script:MS365Apps = 0}
-        If ($WPFCheckbox_MSEdge.ischecked -eq $true) {$Script:MSEdge = 1}
-        Else {$Script:MSEdge = 0}
-        If ($WPFCheckbox_MSEdge_Force.ischecked -eq $true) {$Script:MSEdgeForce = 1}
-        Else {$Script:MSEdgeForce = 0}
-        If ($WPFCheckbox_MSEdgeWebView2.ischecked -eq $true) {$Script:MSEdgeWebView2 = 1}
-        Else {$Script:MSEdgeWebView2 = 0}
-        If ($WPFCheckbox_MSOffice.ischecked -eq $true) {$Script:MSOffice = 1}
-        Else {$Script:MSOffice = 0}
-        If ($WPFCheckbox_MSOneDrive.ischecked -eq $true) {$Script:MSOneDrive = 1}
-        Else {$Script:MSOneDrive = 0}
-        If ($WPFCheckbox_MSTeams.ischecked -eq $true) {$Script:MSTeams = 1}
-        Else {$Script:MSTeams = 0}
-        If ($WPFCheckbox_NotePadPlusPlus.ischecked -eq $true) {$Script:NotePadPlusPlus = 1}
-        Else {$Script:NotePadPlusPlus = 0}
-        If ($WPFCheckbox_OpenJDK.ischecked -eq $true) {$Script:OpenJDK = 1}
-        Else {$Script:OpenJDK = 0}
-        If ($WPFCheckbox_OracleJava8.ischecked -eq $true) {$Script:OracleJava8 = 1}
-        Else {$Script:OracleJava8 = 0}
-        If ($WPFCheckbox_TreeSize.ischecked -eq $true) {$Script:TreeSize = 1}
-        Else {$Script:TreeSize = 0}
-        If ($WPFCheckbox_VLCPlayer.ischecked -eq $true) {$Script:VLCPlayer = 1}
-        Else {$Script:VLCPlayer = 0}
-        If ($WPFCheckbox_VMwareTools.ischecked -eq $true) {$Script:VMwareTools = 1}
-        Else {$Script:VMwareTools = 0}
-        If ($WPFCheckbox_WinSCP.ischecked -eq $true) {$Script:WinSCP = 1}
-        Else {$Script:WinSCP = 0}        
-        If ($WPFCheckbox_MSTeams_No_AutoStart.ischecked -eq $true) {$Script:MSTeamsNoAutoStart = 1}
-        Else {$Script:MSTeamsNoAutoStart = 0}
-        If ($WPFCheckbox_deviceTRUST.ischecked -eq $true) {$Script:deviceTRUST = 1}
-        Else {$Script:deviceTRUST = 0}
-        If ($WPFCheckbox_MSDotNetFramework.ischecked -eq $true) {$Script:MSDotNetFramework = 1}
-        Else {$Script:MSDotNetFramework = 0}
-        If ($WPFCheckbox_MSPowerShell.ischecked -eq $true) {$Script:MSPowerShell = 1}
-        Else {$Script:MSPowerShell = 0}
-        If ($WPFCheckbox_RemoteDesktopManager.ischecked -eq $true) {$Script:RemoteDesktopManager = 1}
-        Else {$Script:RemoteDesktopManager = 0}
-        If ($WPFCheckbox_Slack.ischecked -eq $true) {$Script:Slack = 1}
-        Else {$Script:Slack = 0}
-        If ($WPFCheckbox_ShareX.ischecked -eq $true) {$Script:ShareX = 1}
-        Else {$Script:ShareX = 0}
-        If ($WPFCheckbox_Zoom.ischecked -eq $true) {$Script:Zoom = 1}
-        Else {$Script:Zoom = 0}
-        If ($WPFCheckbox_GIMP.ischecked -eq $true) {$Script:GIMP = 1}
-        Else {$Script:GIMP = 0}
-        If ($WPFCheckbox_MSPowerToys.ischecked -eq $true) {$Script:MSPowerToys = 1}
-        Else {$Script:MSPowerToys = 0}
-        If ($WPFCheckbox_MSVisualStudio.ischecked -eq $true) {$Script:MSVisualStudio = 1}
-        Else {$Script:MSVisualStudio = 0}
-        If ($WPFCheckbox_MSVisualStudioCode.ischecked -eq $true) {$Script:MSVisualStudioCode = 1}
-        Else {$Script:MSVisualStudioCode = 0}
-        If ($WPFCheckbox_PaintDotNet.ischecked -eq $true) {$Script:PaintDotNet = 1}
-        Else {$Script:PaintDotNet = 0}
-        If ($WPFCheckbox_Putty.ischecked -eq $true) {$Script:Putty = 1}
-        Else {$Script:Putty = 0}
-        If ($WPFCheckbox_TeamViewer.ischecked -eq $true) {$Script:TeamViewer = 1}
-        Else {$Script:TeamViewer = 0}
-        If ($WPFCheckbox_Wireshark.ischecked -eq $true) {$Script:Wireshark = 1}
-        Else {$Script:Wireshark = 0}
-        If ($WPFCheckbox_MSAzureDataStudio.ischecked -eq $true) {$Script:MSAzureDataStudio = 1}
-        Else {$Script:MSAzureDataStudio = 0}
-        If ($WPFCheckbox_ImageGlass.ischecked -eq $true) {$Script:ImageGlass = 1}
-        Else {$Script:ImageGlass = 0}
-        If ($WPFCheckbox_ControlUpEdgeDX.ischecked -eq $true) {$Script:ControlUpEdgeDX = 1}
-        Else {$Script:ControlUpEdgeDX = 0}
-        If ($WPFCheckbox_1Password.ischecked -eq $true) {$Script:1Password = 1}
-        Else {$Script:1Password = 0}
-        If ($WPFCheckbox_ControlUpAgent.ischecked -eq $true) {$Script:ControlUpAgent = 1}
-        Else {$Script:ControlUpAgent = 0}
-        If ($WPFCheckbox_ControlUpConsole.ischecked -eq $true) {$Script:ControlUpConsole = 1}
-        Else {$Script:ControlUpConsole = 0}
-        If ($WPFCheckbox_MSSQLServerManagementStudio.ischecked -eq $true) {$Script:MSSQLServerManagementStudio = 1}
-        Else {$Script:MSSQLServerManagementStudio = 0}
-        If ($WPFCheckbox_MSWindowsApp.ischecked -eq $true) {$Script:MSWindowsApp = 1}
-        Else {$Script:MSWindowsApp = 0}
-        If ($WPFCheckbox_MSPowerBIDesktop.ischecked -eq $true) {$Script:MSPowerBIDesktop = 1}
-        Else {$Script:MSPowerBIDesktop = 0}
-        If ($WPFCheckbox_RDAnalyzer.ischecked -eq $true) {$Script:RDAnalyzer = 1}
-        Else {$Script:RDAnalyzer = 0}
-        If ($WPFCheckbox_SumatraPDF.ischecked -eq $true) {$Script:SumatraPDF = 1}
-        Else {$Script:SumatraPDF = 0}
-        If ($WPFCheckbox_CiscoWebexTeams.ischecked -eq $true) {$Script:CiscoWebexTeams = 1}
-        Else {$Script:CiscoWebexTeams = 0}
-        If ($WPFCheckbox_CitrixFiles.ischecked -eq $true) {$Script:CitrixFiles = 1}
-        Else {$Script:CitrixFiles = 0}
-        If ($WPFCheckbox_FoxitPDFEditor.ischecked -eq $true) {$Script:FoxitPDFEditor = 1}
-        Else {$Script:FoxitPDFEditor = 0}
-        If ($WPFCheckbox_GitForWindows.ischecked -eq $true) {$Script:GitForWindows = 1}
-        Else {$Script:GitForWindows = 0}
-        If ($WPFCheckbox_LogMeInGoToMeeting.ischecked -eq $true) {$Script:LogMeInGoToMeeting = 1}
-        Else {$Script:LogMeInGoToMeeting = 0}
-        If ($WPFCheckbox_MSAzureCLI.ischecked -eq $true) {$Script:MSAzureCLI = 1}
-        Else {$Script:MSAzureCLI = 0}
-        If ($WPFCheckbox_MSPowerBIReportBuilder.ischecked -eq $true) {$Script:MSPowerBIReportBuilder = 1}
-        Else {$Script:MSPowerBIReportBuilder = 0}
-        If ($WPFCheckbox_MSSysinternals.ischecked -eq $true) {$Script:MSSysinternals = 1}
-        Else {$Script:MSSysinternals = 0}
-        If ($WPFCheckbox_Nmap.ischecked -eq $true) {$Script:Nmap = 1}
-        Else {$Script:Nmap = 0}
-        If ($WPFCheckbox_PeaZip.ischecked -eq $true) {$Script:PeaZip = 1}
-        Else {$Script:PeaZip = 0}
-        If ($WPFCheckbox_TechSmithCamtasia.ischecked -eq $true) {$Script:TechSmithCamtasia = 1}
-        Else {$Script:TechSmithCamtasia = 0}
-        If ($WPFCheckbox_TechSmithSnagIt.ischecked -eq $true) {$Script:TechSmithSnagIt = 1}
-        Else {$Script:TechSmithSnagIt = 0}
-        If ($WPFCheckbox_WinMerge.ischecked -eq $true) {$Script:WinMerge = 1}
-        Else {$Script:WinMerge = 0}
-        If ($WPFCheckbox_WhatIf.ischecked -eq $true) {$Script:WhatIf = 1}
-        Else {$Script:WhatIf = 0}
-        If ($WPFCheckbox_CleanUp.ischecked -eq $true) {$Script:CleanUp = 1}
-        Else {$Script:CleanUp = 0}
-        If ($WPFCheckbox_MS365Apps_Visio_Detail.ischecked -eq $true) {$Script:MS365Apps_Visio = 1}
-        Else {$Script:MS365Apps_Visio = 0}
-        If ($WPFCheckbox_MS365Apps_Project_Detail.ischecked -eq $true) {$Script:MS365Apps_Project = 1}
-        Else {$Script:MS365Apps_Project = 0}
-        If ($WPFCheckbox_AutodeskDWGTrueView.ischecked -eq $true) {$Script:AutodeskDWGTrueView = 1}
-        Else {$Script:AutodeskDWGTrueView = 0}
-        If ($WPFCheckbox_MindView7.ischecked -eq $true) {$Script:MindView7 = 1}
-        Else {$Script:MindView7 = 0}
-        If ($WPFCheckbox_PDFsam.ischecked -eq $true) {$Script:PDFsam = 1}
-        Else {$Script:PDFsam = 0}
-        If ($WPFCheckbox_OpenShellMenu.ischecked -eq $true) {$Script:OpenShellMenu = 1}
-        Else {$Script:OpenShellMenu = 0}
-        If ($WPFCheckbox_PDFForgeCreator.ischecked -eq $true) {$Script:PDFForgeCreator = 1}
-        Else {$Script:PDFForgeCreator = 0}
-        If ($WPFCheckbox_TotalCommander.ischecked -eq $true) {$Script:TotalCommander = 1}
-        Else {$Script:TotalCommander = 0}
-        If ($WPFCheckbox_Repository.ischecked -eq $true) {$Script:Repository = 1}
-        Else {$Script:Repository = 0}
-        If ($WPFCheckbox_CleanUpStartMenu.ischecked -eq $true) {$Script:CleanUpStartMenu = 1}
-        Else {$Script:CleanUpStartMenu = 0}
-        If ($WPFCheckbox_MSVisualCPlusPlusRuntime.ischecked -eq $true) {$Script:MSVisualCPlusPlusRuntime = 1}
-        Else {$Script:MSVisualCPlusPlusRuntime = 0}
-        If ($WPFCheckbox_MSOffice_Visio_Detail.ischecked -eq $true) {$Script:MSOffice_Visio = 1}
-        Else {$Script:MSOffice_Visio = 0}
-        If ($WPFCheckbox_MSOffice_Project_Detail.ischecked -eq $true) {$Script:MSOffice_Project = 1}
-        Else {$Script:MSOffice_Project = 0}
-        If ($WPFCheckbox_MozillaThunderbird.ischecked -eq $true) {$Script:MozillaThunderbird = 1}
-        Else {$Script:MozillaThunderbird = 0}
-        If ($WPFCheckbox_PDF24Creator.ischecked -eq $true) {$Script:PDF24Creator = 1}
-        Else {$Script:PDF24Creator = 0}
-        If ($WPFCheckbox_WinRAR.ischecked -eq $true) {$Script:WinRAR = 1}
-        Else {$Script:WinRAR = 0}
-        If ($WPFCheckbox_Ditto.ischecked -eq $true) {$Script:Ditto = 1}
-        Else {$Script:Ditto = 0}
-        If ($WPFCheckbox_OperaBrowser.ischecked -eq $true) {$Script:OperaBrowser = 1}
-        Else {$Script:OperaBrowser = 0}
-        If ($WPFCheckbox_XCA.ischecked -eq $true) {$Script:XCA = 1}
-        Else {$Script:XCA = 0}
-        If ($WPFCheckbox_IISCrypto.ischecked -eq $true) {$Script:IISCrypto = 1}
-        Else {$Script:IISCrypto = 0}
-        If ($WPFCheckbox_Screenpresso.ischecked -eq $true) {$Script:Screenpresso = 1}
-        Else {$Script:Screenpresso = 0}
-        If ($WPFCheckbox_ControlUpRemoteDX.ischecked -eq $true) {$Script:ControlUpRemoteDX = 1}
-        Else {$Script:ControlUpRemoteDX = 0}
-        If ($WPFCheckbox_Hash.ischecked -eq $true) {$Script:Hash = 1}
-        Else {$Script:Hash = 0}
-        If ($WPFCheckbox_NoDesktopIcon.ischecked -eq $true) {$Script:NoDesktopIcon = 1}
-        Else {$Script:NoDesktopIcon = 0}
-        If ($WPFCheckbox_MSTeamsAVD.ischecked -eq $true) {$Script:MSTeamsAVD = 1}
-        Else {$Script:MSTeamsAVD = 0}
-        If ($WPFCheckbox_AdoptOpenJDK.ischecked -eq $true) {$Script:AdoptOpenJDK = 1}
-        Else {$Script:AdoptOpenJDK = 0}
-        If ($WPFCheckbox_Bloomberg.ischecked -eq $true) {$Script:Bloomberg = 1}
-        Else {$Script:Bloomberg = 0}
-        If ($WPFCheckbox_GoogleDrive.ischecked -eq $true) {$Script:GoogleDrive = 1}
-        Else {$Script:GoogleDrive = 0}
-        If ($WPFCheckbox_JabraDirect.ischecked -eq $true) {$Script:JabraDirect = 1}
-        Else {$Script:JabraDirect = 0}
-        If ($WPFCheckbox_AdoptOpenJDKIcedTeaWeb.ischecked -eq $true) {$Script:AdoptOpenJDKIcedTeaWeb = 1}
-        Else {$Script:AdoptOpenJDKIcedTeaWeb = 0}
-        If ($WPFCheckbox_OpenWebStart.ischecked -eq $true) {$Script:OpenWebStart = 1}
-        Else {$Script:OpenWebStart = 0}
-        If ($WPFCheckbox_WindowsUpdate.ischecked -eq $true) {$Script:WindowsUpdate = 1}
-        Else {$Script:WindowsUpdate = 0}
-        If ($WPFCheckbox_MSTeamsNew.ischecked -eq $true) {$Script:MSTeamsNew = 1}
-        Else {$Script:MSTeamsNew = 0}
-        If ($WPFCheckbox_MSTeamsAVDNew.ischecked -eq $true) {$Script:MSTeamsAVDNew = 1}
-        Else {$Script:MSTeamsAVDNew = 0}
-        If ($WPFCheckbox_MobaXterm.ischecked -eq $true) {$Script:MobaXterm = 1}
-        Else {$Script:MobaXterm = 0}
-        If ($WPFCheckbox_Download365.ischecked -eq $true) {$Script:Download365 = 1}
-        Else {$Script:Download365 = 0}
-        $Script:Language = $WPFBox_Language.SelectedIndex
-        $Script:Architecture = $WPFBox_Architecture.SelectedIndex
-        $Script:Installer = $WPFBox_Installer.SelectedIndex
-        $Script:FirefoxChannel = $WPFBox_Firefox.SelectedIndex
-        $Script:CitrixWorkspaceAppRelease = $WPFBox_CitrixWorkspaceApp.SelectedIndex
-        $Script:MS365AppsChannel = $WPFBox_MS365Apps.SelectedIndex
-        $Script:MSOneDriveRing = $WPFBox_MSOneDrive.SelectedIndex
-        $Script:MSTeamsRing = $WPFBox_MSTeams.SelectedIndex
-        $Script:TreeSizeType = $WPFBox_TreeSize.SelectedIndex
-        $Script:MSDotNetFrameworkChannel = $WPFBox_MSDotNetFramework.SelectedIndex
-        $Script:MSPowerShellRelease = $WPFBox_MSPowerShell.SelectedIndex
-        $Script:RemoteDesktopManagerType = $WPFBox_RemoteDesktopManager.SelectedIndex
-        $Script:ZoomCitrixClient = $WPFBox_Zoom.SelectedIndex
-        $Script:deviceTRUSTPackage = $WPFBox_deviceTRUST.SelectedIndex
-        $Script:MSEdgeChannel = $WPFBox_MSEdge.SelectedIndex
-        $Script:MSVisualStudioCodeChannel = $WPFBox_MSVisualStudioCode.SelectedIndex
-        $Script:MSVisualStudioEdition = $WPFBox_MSVisualStudio.SelectedIndex
-        $Script:PuttyChannel = $WPFBox_Putty.SelectedIndex
-        $Script:MSAzureDataStudioChannel = $WPFBox_MSAzureDataStudio.SelectedIndex
-        $Script:MSFSLogixChannel = $WPFBox_MSFSLogix.SelectedIndex
-        $Script:OperaBrowserChannel = $WPFBox_OperaBrowser.SelectedIndex
-        $Script:MSWindowsAppChannel = $WPFBox_MSWindowsApp.SelectedIndex
-        $Script:7Zip_Architecture = $WPFBox_7Zip_Architecture.SelectedIndex
-        $Script:AdobeReaderDC_Architecture = $WPFBox_AdobeReaderDC_Architecture.SelectedIndex
-        $Script:AdobeReaderDC_Language = $WPFBox_AdobeReaderDC_Language.SelectedIndex
-        $Script:CiscoWebexTeams_Architecture = $WPFBox_CiscoWebexTeams_Architecture.SelectedIndex
-        $Script:CitrixHypervisorTools_Architecture = $WPFBox_CitrixHypervisorTools_Architecture.SelectedIndex
-        $Script:ControlUpAgent_Architecture = $WPFBox_ControlUpAgent_Architecture.SelectedIndex
-        $Script:deviceTRUST_Architecture = $WPFBox_deviceTRUST_Architecture.SelectedIndex
-        $Script:FoxitPDFEditor_Language = $WPFBox_FoxitPDFEditor_Language.SelectedIndex
-        $Script:FoxitReader_Language = $WPFBox_FoxitReader_Language.SelectedIndex
-        $Script:GitForWindows_Architecture = $WPFBox_GitForWindows_Architecture.SelectedIndex
-        $Script:GoogleChrome_Architecture = $WPFBox_GoogleChrome_Architecture.SelectedIndex
-        $Script:ImageGlass_Architecture = $WPFBox_ImageGlass_Architecture.SelectedIndex
-        $Script:IrfanView_Architecture = $WPFBox_IrfanView_Architecture.SelectedIndex
-        $Script:Keepass_Language = $WPFBox_KeePass_Language.SelectedIndex
-        $Script:MSDotNetFramework_Architecture = $WPFBox_MSDotNetFramework_Architecture.SelectedIndex
-        $Script:MS365Apps_Architecture = $WPFBox_MS365Apps_Architecture.SelectedIndex
-        $Script:MS365Apps_Language = $WPFBox_MS365Apps_Language.SelectedIndex
-        $Script:MS365Apps_Visio_Language = $WPFBox_MS365Apps_Visio_Language.SelectedIndex
-        $Script:MS365Apps_Project_Language = $WPFBox_MS365Apps_Project_Language.SelectedIndex
-        $Script:MSWindowsApp_Architecture = $WPFBox_MSWindowsApp_Architecture.SelectedIndex
-        $Script:MSEdge_Architecture = $WPFBox_MSEdge_Architecture.SelectedIndex
-        $Script:MSFSLogix_Architecture = $WPFBox_MSFSLogix_Architecture.SelectedIndex
-        $Script:MSOffice_Architecture = $WPFBox_MSOffice_Architecture.SelectedIndex
-        $Script:MSOneDrive_Architecture = $WPFBox_MSOneDrive_Architecture.SelectedIndex
-        $Script:MSPowerBIDesktop_Architecture = $WPFBox_MSPowerBIDesktop_Architecture.SelectedIndex
-        $Script:MSPowerShell_Architecture = $WPFBox_MSPowerShell_Architecture.SelectedIndex
-        $Script:MSSQLServerManagementStudio_Language = $WPFBox_MSSQLServerManagementStudio_Language.SelectedIndex
-        $Script:MSTeams_Architecture = $WPFBox_MSTeams_Architecture.SelectedIndex
-        $Script:MSVisualStudioCode_Architecture = $WPFBox_MSVisualStudioCode_Architecture.SelectedIndex
-        $Script:Firefox_Architecture = $WPFBox_Firefox_Architecture.SelectedIndex
-        $Script:Firefox_Language = $WPFBox_Firefox_Language.SelectedIndex
-        $Script:NotePadPlusPlus_Architecture = $WPFBox_NotepadPlusPlus_Architecture.SelectedIndex
-        $Script:OpenJDK_Architecture = $WPFBox_OpenJDK_Architecture.SelectedIndex
-        $Script:OracleJava8_Architecture = $WPFBox_OracleJava8_Architecture.SelectedIndex
-        $Script:PeaZip_Architecture = $WPFBox_PeaZip_Architecture.SelectedIndex
-        $Script:Putty_Architecture = $WPFBox_Putty_Architecture.SelectedIndex
-        $Script:Slack_Architecture = $WPFBox_Slack_Architecture.SelectedIndex
-        $Script:SumatraPDF_Architecture = $WPFBox_SumatraPDF_Architecture.SelectedIndex
-        $Script:TechSmithSnagIt_Architecture = $WPFBox_TechSmithSnagIT_Architecture.SelectedIndex
-        $Script:VLCPlayer_Architecture = $WPFBox_VLCPlayer_Architecture.SelectedIndex
-        $Script:VMwareTools_Architecture = $WPFBox_VMwareTools_Architecture.SelectedIndex
-        $Script:WinMerge_Architecture = $WPFBox_WinMerge_Architecture.SelectedIndex
-        $Script:Wireshark_Architecture = $WPFBox_Wireshark_Architecture.SelectedIndex
-        $Script:IrfanView_Language = $WPFBox_IrfanView_Language.SelectedIndex
-        $Script:MSOffice_Language = $WPFBox_MSOffice_Language.SelectedIndex
-        $Script:MS365Apps_Path = $WPFTextBox_Filename.Text
-        $Script:MSEdgeWebView2_Architecture = $WPFBox_MSEdgeWebView2_Architecture.SelectedIndex
-        $Script:MindView7_Language = $WPFBox_MindView7_Language.SelectedIndex
-        $Script:MSOfficeVersion = $WPFBox_MSOffice.SelectedIndex
-        $Script:LogMeInGoToMeeting_Installer = $WPFBox_LogMeInGoToMeeting_Installer.SelectedIndex
-        $Script:MSAzureDataStudio_Installer = $WPFBox_MSAzureDataStudio_Installer.SelectedIndex
-        $Script:MSVisualStudioCode_Installer = $WPFBox_MSVisualStudioCode_Installer.SelectedIndex
-        $Script:MS365Apps_Installer = $WPFBox_MS365Apps_Installer.SelectedIndex
-        $Script:MSTeams_Installer = $WPFBox_MSTeams_Installer.SelectedIndex
-        $Script:Zoom_Installer = $WPFBox_Zoom_Installer.SelectedIndex
-        $Script:MSOneDrive_Installer = $WPFBox_MSOneDrive_Installer.SelectedIndex
-        $Script:Slack_Installer = $WPFBox_Slack_Installer.SelectedIndex
-        $Script:pdfforgePDFCreatorChannel = $WPFBox_pdfforgePDFCreator.SelectedIndex
-        $Script:TotalCommander_Architecture = $WPFBox_TotalCommander_Architecture.SelectedIndex
-        $Script:MSVisualCPlusPlusRuntime_Architecture = $WPFBox_MSVisualCPlusPlusRuntime_Architecture.SelectedIndex
-        $Script:MSVisualCPlusPlusRuntimeRelease = 1
-        $Script:MSOffice_Visio_Language = $WPFBox_MSOffice_Visio_Language.SelectedIndex
-        $Script:MSOffice_Project_Language = $WPFBox_MSOffice_Project_Language.SelectedIndex
-        $Script:Zoom_Architecture = $WPFBox_Zoom_Architecture.SelectedIndex
-        $Script:CiscoWebexTeamsClient = $WPFBox_CiscoWebexTeams.SelectedIndex
-        $Script:AdobeProDC_Architecture = $WPFBox_AdobeProDC_Architecture.SelectedIndex
-        $Script:GoogleChromeChannel = $WPFBox_GoogleChrome.SelectedIndex
-        $Script:OpenJDKPackage = $WPFBox_OpenJDK.SelectedIndex
-        $Script:PaintDotNet_Architecture = $WPFBox_PaintDotNet_Architecture.SelectedIndex
-        $Script:WinRAR_Architecture = $WPFBox_WinRAR_Architecture.SelectedIndex
-        $Script:WinRAR_Language = $WPFBox_WinRAR_Language.SelectedIndex
-        $Script:WinRARChannel = $WPFBox_WinRAR.SelectedIndex
-        $Script:MozillaThunderbird_Architecture = $WPFBox_MozillaThunderbird_Architecture.SelectedIndex
-        $Script:MozillaThunderbird_Language = $WPFBox_MozillaThunderbird_Language.SelectedIndex
-        $Script:MSAzureDataStudio_Architecture = $WPFBox_MSAzureDataStudio_Architecture.SelectedIndex
-        $Script:TeamViewer_Architecture = $WPFBox_TeamViewer_Architecture.SelectedIndex
-        $Script:Ditto_Architecture = $WPFBox_Ditto_Architecture.SelectedIndex
-        $Script:Ditto_Channel = $WPFBox_Ditto.SelectedIndex
-        $Script:OperaBrowser_Architecture = $WPFBox_OperaBrowser_Architecture.SelectedIndex
-        $Script:ControlUpEdgeDX_Installer = $WPFBox_ControlUpEdgeDX_Installer.SelectedIndex
-        $Script:BISF_Tools = $WPFBox_BISF_Tools.SelectedIndex
-        $Script:ControlUpRemoteDXEUC = $WPFBox_ControlUpRemoteDX.SelectedIndex
-        $Script:ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
-        $Script:ControlUpEdgeDXDevRegCode = $WPFTextBox_ControlUpEdgeDXDevRegCode.Text
-        $Script:ControlUpEdgeDXTenantName = $WPFTextBox_ControlUpEdgeDXTenantName.Text
-        $Script:AdoptOpenJDKVersion = $WPFBox_AdoptOpenJDK.SelectedIndex
-        $Script:AdoptOpenJDK_Architecture = $WPFBox_AdoptOpenJDK_Architecture.SelectedIndex
-        $Script:OpenWebStart_Architecture = $WPFBox_OpenWebStart_Architecture.SelectedIndex
-        $Script:MSTeamsNew_Architecture = $WPFBox_MSTeamsNew_Architecture.SelectedIndex
-
+        Sync-GuiVariablesFromControls
         # Write LastSetting.txt or -GUIFile Parameter file to get the settings of the last session. (AddScript)
-        $Language,$Architecture,$CitrixWorkspaceAppRelease,$MS365AppsChannel,$MSOneDriveRing,$MSTeamsRing,$FirefoxChannel,$TreeSizeType,$7ZIP,$AdobeProDC,$AdobeReaderDC,$BISF,$Citrix_Hypervisor_Tools,$Citrix_WorkspaceApp,$Filezilla,$Firefox,$Foxit_Reader,$MSFSLogix,$GoogleChrome,$Greenshot,$KeePass,$mRemoteNG,$MS365Apps,$MSEdge,$MSOffice,$MSOneDrive,$MSTeams,$NotePadPlusPlus,$OpenJDK,$OracleJava8,$TreeSize,$VLCPlayer,$VMwareTools,$WinSCP,$Download,$Install,$IrfanView,$MSTeamsNoAutoStart,$deviceTRUST,$MSDotNetFramework,$MSDotNetFrameworkChannel,$MSPowerShell,$MSPowerShellRelease,$RemoteDesktopManager,$RemoteDesktopManagerType,$Slack,$Wireshark,$ShareX,$Zoom,$ZoomCitrixClient,$deviceTRUSTPackage,$MSEdgeChannel,$GIMP,$MSPowerToys,$MSVisualStudio,$MSVisualStudioCode,$MSVisualStudioCodeChannel,$PaintDotNet,$Putty,$TeamViewer,$Installer,$MSVisualStudioEdition,$PuttyChannel,$MSAzureDataStudio,$MSAzureDataStudioChannel,$ImageGlass,$MSFSLogixChannel,$ControlUpEdgeDX,$1Password,$SumatraPDF,$ControlUpAgent,$OperaBrowserChannel,$ControlUpConsole,$MSSQLServerManagementStudio,$MSWindowsApp,$MSWindowsAppChannel,$MSPowerBIDesktop,$RDAnalyzer,$CiscoWebexTeams,$CitrixFiles,$FoxitPDFEditor,$GitForWindows,$LogMeInGoToMeeting,$MSAzureCLI,$MSPowerBIReportBuilder,$MSSysinternals,$NMap,$PeaZip,$TechSmithCamtasia,$TechSmithSnagit,$WinMerge,$WhatIf,$CleanUp,$7Zip_Architecture,$AdobeReaderDC_Architecture,$AdobeReaderDC_Language,$CiscoWebexTeams_Architecture,$CitrixHypervisorTools_Architecture,$ControlUpAgent_Architecture,$deviceTRUST_Architecture,$FoxitPDFEditor_Language,$FoxitReader_Language,$GitForWindows_Architecture,$GoogleChrome_Architecture,$ImageGlass_Architecture,$IrfanView_Architecture,$Keepass_Language,$MSDotNetFramework_Architecture,$MS365Apps_Architecture,$MS365Apps_Language,$MS365Apps_Visio,$MS365Apps_Visio_Language,$MS365Apps_Project,$MS365Apps_Project_Language,$MSWindowsApp_Architecture,$MSEdge_Architecture,$MSFSLogix_Architecture,$MSOffice_Architecture,$MSOneDrive_Architecture,$MSPowerBIDesktop_Architecture,$MSPowerShell_Architecture,$MSSQLServerManagementStudio_Language,$MSTeams_Architecture,$MSVisualStudioCode_Architecture,$Firefox_Architecture,$Firefox_Language,$NotePadPlusPlus_Architecture,$OpenJDK_Architecture,$OracleJava8_Architecture,$PeaZip_Architecture,$Putty_Architecture,$Slack_Architecture,$SumatraPDF_Architecture,$TechSmithSnagIt_Architecture,$VLCPlayer_Architecture,$VMwareTools_Architecture,$WinMerge_Architecture,$Wireshark_Architecture,$IrfanView_Language,$MSOffice_Language,$MSEdgeWebView2,$MSEdgeWebView2_Architecture,$AutodeskDWGTrueView,$MindView7,$MindView7_Language,$PDFsam,$MSOfficeVersion,$OpenShellMenu,$PDFForgeCreator,$TotalCommander,$LogMeInGoToMeeting_Installer,$MSAzureDataStudio_Installer,$MSVisualStudioCode_Installer,$MS365Apps_Installer,$Zoom_Architecture,$MSTeams_Installer,$Zoom_Installer,$MSOneDrive_Installer,$Slack_Installer,$pdfforgePDFCreatorChannel,$TotalCommander_Architecture,$Repository,$CleanUpStartMenu,$MSVisualCPlusPlusRuntime,$MSVisualCPlusPlusRuntimeRelease,$MSVisualCPlusPlusRuntime_Architecture,$MSOffice_Visio,$MSOffice_Visio_Language,$MSOffice_Project,$MSOffice_Project_Language,$CiscoWebexTeamsClient,$BISF_Tools,$MozillaThunderbird,$PDF24Creator,$WinRAR,$AdobeProDC_Architecture,$GoogleChromeChannel,$OpenJDKPackage,$PaintDotNet_Architecture,$WinRAR_Architecture,$WinRAR_Language,$WinRARChannel,$MozillaThunderbird_Architecture,$MozillaThunderbird_Language,$MSAzureDataStudio_Architecture,$TeamViewer_Architecture,$OperaBrowser,$OperaBrowser_Architecture,$Ditto,$Ditto_Architecture,$Ditto_Channel,$XCA,$ControlUpEdgeDX_Installer,$ControlUpRemoteDX,$IISCrypto,$Screenpresso,$Hash,$NoDesktopIcon,$ControlUpRemoteDXEUC,$MSTeamsAVD,$AdoptOpenJDK,$AdoptOpenJDKVersion,$Bloomberg,$GoogleDrive,$JabraDirect,$AdoptOpenJDKIcedTeaWeb,$OpenWebStart,$AdoptOpenJDK_Architecture,$OpenWebStart_Architecture,$WindowsUpdate,$MSTeamsNew,$MSTeamsAVDNew,$MobaXterm,$MSTeamsNew_Architecture,$Download365 | out-file -filepath "$PSScriptRoot\$GUIfile"
+        Write-GuiSettingsFile
 
         # Write ControlUp data in the files.
         $ControlUpAgentAuthKey = $WPFTextBox_ControlUpAgentAuthKey.Text
@@ -9230,7 +8528,9 @@ $inputXML = @"
                         5 { $MS365AppsChannelClear = 'Semi-Annual Channel'}
                     }
                     If (!(Test-Path -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear")) {New-Item -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     Copy-Item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\Microsoft 365 Apps\$MS365AppsChannelClear\install.xml" | Out-Null
                     Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft 365 Apps $MS365AppsChannelClear folder."
                     Write-Output ""
                 }
@@ -9242,7 +8542,9 @@ $inputXML = @"
                     }
                     $OfficePath = "Microsoft Office " + $MSOfficeChannelClear
                     If (!(Test-Path -Path "$PSScriptRoot\$OfficePath")) {New-Item -Path "$PSScriptRoot\$OfficePath" -ItemType Directory | Out-Null}
+                    Test-OfficeConfigurationXml -Path $MS365Apps_Path | Out-Null
                     copy-item -Path "$MS365Apps_Path" -Destination "$PSScriptRoot\$OfficePath\install.xml" -Force
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$OfficePath\install.xml" | Out-Null
                 }
                 Write-Host -ForegroundColor Green "Copy custom XML file as install.xml successfully to the Microsoft Office $MSOfficeChannelClear folder."
                 Write-Output ""
@@ -9313,6 +8615,7 @@ If ($ESfile) {
         $Language = $FileSetting[0] -as [int]
         $Architecture = $FileSetting[1] -as [int]
         $CitrixWorkspaceAppRelease = $FileSetting[2] -as [int]
+        If ($FileSetting.Count -gt 216 -and $FileSetting[216] -match '^[012]$') { $CitrixWorkspaceAppArchitecture = [int]$FileSetting[216] } elseif ($FileSetting.Count -gt 215 -and $FileSetting[215] -match '^[01]$') { $CitrixWorkspaceAppArchitecture = if ([int]$FileSetting[215] -eq 0) { 2 } else { 1 } } else { $CitrixWorkspaceAppArchitecture = 0 }
         $MS365AppsChannel = $FileSetting[3] -as [int]
         $MSOneDriveRing = $FileSetting[4] -as [int]
         $MSTeamsRing = $FileSetting[5] -as [int]
@@ -9527,12 +8830,13 @@ If ($ESfile) {
         $MobaXterm = $FileSetting[212] -as [int]
         $MSTeamsNew_Architecture = $FileSetting[213] -as [int]
         $Download365 = $FileSetting[214] -as [int]
+        If ($FileSetting.Count -gt 216 -and $FileSetting[216] -match '^[012]$') { $CitrixWorkspaceAppArchitecture = [int]$FileSetting[216] } elseif ($FileSetting.Count -gt 215 -and $FileSetting[215] -match '^[01]$') { $CitrixWorkspaceAppArchitecture = if ([int]$FileSetting[215] -eq 0) { 2 } else { 1 } } else { $CitrixWorkspaceAppArchitecture = 0 }
     }
     Write-Host "Unattended Mode."
 }
 Else {
     # Cleanup of the used variables (AddScript)
-    Clear-Variable -name Download,Install,7ZIP,AdobeProDC,AdobeReaderDC,BISF,Citrix_Hypervisor_Tools,Filezilla,Firefox,Foxit_Reader,MSFSLogix,Greenshot,GoogleChrome,KeePass,mRemoteNG,MS365Apps,MSEdge,MSOffice,MSTeams,NotePadPlusPlus,MSOneDrive,OpenJDK,OracleJava8,TreeSize,VLCPlayer,VMwareTools,WinSCP,Citrix_WorkspaceApp,Architecture,FirefoxChannel,CitrixWorkspaceAppRelease,Language,MS365AppsChannel,MSOneDriveRing,MSTeamsRing,TreeSizeType,IrfanView,MSTeamsNoAutoStart,deviceTRUST,MSDotNetFramework,MSDotNetFrameworkChannel,MSPowerShell,MSPowerShellRelease,RemoteDesktopManager,RemoteDesktopManagerType,Slack,ShareX,Zoom,ZoomCitrixClient,deviceTRUSTPackage,deviceTRUSTClient,deviceTRUSTConsole,deviceTRUSTHost,MSEdgeChannel,Installer,MSVisualStudioCodeChannel,MSVisualStudio,MSVisualStudioCode,TeamViewer,Putty,PaintDotNet,MSPowerToys,GIMP,MSVisualStudioEdition,PuttyChannel,Wireshark,MSAzureDataStudio,MSAzureDataStudioChannel,ImageGlass,MSFSLogixChannel,ControlUpEdgeDX,1Password,CiscoWebexClient,ControlUpAgent,OperaBrowserChannel,ControlUpConsole,MSSQLServerManagementStudio,MSWindowsApp,MSWindowsAppChannel,MSPowerBIDesktop,RDAnalyzer,SumatraPDF,CiscoWebexTeams,CitrixFiles,FoxitPDFEditor,GitForWindows,LogMeInGoToMeeting,MSAzureCLI,MSPowerBIReportBuilder,MSSysinternals,NMap,PeaZip,TechSmithCamtasia,TechSmithSnagit,WinMerge,WhatIf,CleanUp,7Zip_Architecture,AdobeReaderDC_Architecture,AdobeReaderDC_Language,CiscoWebexTeams_Architecture,CitrixHypervisorTools_Architecture,ControlUpAgent_Architecture,deviceTRUST_Architecture,FoxitPDFEditor_Language,FoxitReader_Language,GitForWindows_Architecture,GoogleChrome_Architecture,ImageGlass_Architecture,IrfanView_Architecture,Keepass_Language,MSDotNetFramework_Architecture,MS365Apps_Architecture,MS365Apps_Language,MS365Apps_Visio,MS365Apps_Visio_Language,MS365Apps_Project,MS365Apps_Project_Language,MSWindowsApp_Architecture,MSEdge_Architecture,MSFSLogix_Architecture,MSOffice_Architecture,MSOneDrive_Architecture,MSPowerBIDesktop_Architecture,MSPowerShell_Architecture,MSSQLServerManagementStudio_Language,MSTeams_Architecture,MSVisualStudioCode_Architecture,Firefox_Architecture,Firefox_Language,NotePadPlusPlus_Architecture,OpenJDK_Architecture,OracleJava8_Architecture,PeaZip_Architecture,Putty_Architecture,Slack_Architecture,SumatraPDF_Architecture,TechSmithSnagIt_Architecture,VLCPlayer_Architecture,VMwareTools_Architecture,WinMerge_Architecture,Wireshark_Architecture,IrfanView_Language,MSOffice_Language,MSEdgeWebView2,MSEdgeWebView2_Architecture,AutodeskDWGTrueView,MindView7,MindView7_Language,PDFsam,MSOfficeVersion,OpenShellMenu,PDFForgeCreator,TotalCommander,LogMeInGoToMeeting_Installer,MSAzureDataStudio_Installer,MSVisualStudioCode_Installer,MS365Apps_Installer,MSTeams_Installer,Zoom_Installer,MSOneDrive_Installer,Slack_Installer,pdfforgePDFCreatorChannel,TotalCommander_Architecture,Repository,CleanUpStartMenu,MSVisualCPlusPlusRuntime,MSVisualCPlusPlusRuntimeRelease,
+    Clear-Variable -name Download,Install,7ZIP,AdobeProDC,AdobeReaderDC,BISF,Citrix_Hypervisor_Tools,Filezilla,Firefox,Foxit_Reader,MSFSLogix,Greenshot,GoogleChrome,KeePass,mRemoteNG,MS365Apps,MSEdge,MSOffice,MSTeams,NotePadPlusPlus,MSOneDrive,OpenJDK,OracleJava8,TreeSize,VLCPlayer,VMwareTools,WinSCP,Citrix_WorkspaceApp,Architecture,FirefoxChannel,CitrixWorkspaceAppRelease,CitrixWorkspaceAppArchitecture,CitrixWorkspaceAppArchitectureLegacy,Language,MS365AppsChannel,MSOneDriveRing,MSTeamsRing,TreeSizeType,IrfanView,MSTeamsNoAutoStart,deviceTRUST,MSDotNetFramework,MSDotNetFrameworkChannel,MSPowerShell,MSPowerShellRelease,RemoteDesktopManager,RemoteDesktopManagerType,Slack,ShareX,Zoom,ZoomCitrixClient,deviceTRUSTPackage,deviceTRUSTClient,deviceTRUSTConsole,deviceTRUSTHost,MSEdgeChannel,Installer,MSVisualStudioCodeChannel,MSVisualStudio,MSVisualStudioCode,TeamViewer,Putty,PaintDotNet,MSPowerToys,GIMP,MSVisualStudioEdition,PuttyChannel,Wireshark,MSAzureDataStudio,MSAzureDataStudioChannel,ImageGlass,MSFSLogixChannel,ControlUpEdgeDX,1Password,CiscoWebexClient,ControlUpAgent,OperaBrowserChannel,ControlUpConsole,MSSQLServerManagementStudio,MSWindowsApp,MSWindowsAppChannel,MSPowerBIDesktop,RDAnalyzer,SumatraPDF,CiscoWebexTeams,CitrixFiles,FoxitPDFEditor,GitForWindows,LogMeInGoToMeeting,MSAzureCLI,MSPowerBIReportBuilder,MSSysinternals,NMap,PeaZip,TechSmithCamtasia,TechSmithSnagit,WinMerge,WhatIf,CleanUp,7Zip_Architecture,AdobeReaderDC_Architecture,AdobeReaderDC_Language,CiscoWebexTeams_Architecture,CitrixHypervisorTools_Architecture,ControlUpAgent_Architecture,deviceTRUST_Architecture,FoxitPDFEditor_Language,FoxitReader_Language,GitForWindows_Architecture,GoogleChrome_Architecture,ImageGlass_Architecture,IrfanView_Architecture,Keepass_Language,MSDotNetFramework_Architecture,MS365Apps_Architecture,MS365Apps_Language,MS365Apps_Visio,MS365Apps_Visio_Language,MS365Apps_Project,MS365Apps_Project_Language,MSWindowsApp_Architecture,MSEdge_Architecture,MSFSLogix_Architecture,MSOffice_Architecture,MSOneDrive_Architecture,MSPowerBIDesktop_Architecture,MSPowerShell_Architecture,MSSQLServerManagementStudio_Language,MSTeams_Architecture,MSVisualStudioCode_Architecture,Firefox_Architecture,Firefox_Language,NotePadPlusPlus_Architecture,OpenJDK_Architecture,OracleJava8_Architecture,PeaZip_Architecture,Putty_Architecture,Slack_Architecture,SumatraPDF_Architecture,TechSmithSnagIt_Architecture,VLCPlayer_Architecture,VMwareTools_Architecture,WinMerge_Architecture,Wireshark_Architecture,IrfanView_Language,MSOffice_Language,MSEdgeWebView2,MSEdgeWebView2_Architecture,AutodeskDWGTrueView,MindView7,MindView7_Language,PDFsam,MSOfficeVersion,OpenShellMenu,PDFForgeCreator,TotalCommander,LogMeInGoToMeeting_Installer,MSAzureDataStudio_Installer,MSVisualStudioCode_Installer,MS365Apps_Installer,MSTeams_Installer,Zoom_Installer,MSOneDrive_Installer,Slack_Installer,pdfforgePDFCreatorChannel,TotalCommander_Architecture,Repository,CleanUpStartMenu,MSVisualCPlusPlusRuntime,MSVisualCPlusPlusRuntimeRelease,
 
     If (!(Test-Path -Path "$PSScriptRoot\img\Logo_DEYDA.png")) {
         If (!(Test-Path -Path "$PSScriptRoot\img")) { New-Item -Path "$PSScriptRoot\img" -ItemType Directory | Out-Null }
@@ -9696,6 +9000,12 @@ Switch ($CitrixWorkspaceAppRelease) {
     1 { $CitrixWorkspaceAppReleaseClear = 'LTSR'}
     2 { $CitrixWorkspaceAppReleaseClear = 'Current'}
     3 { $CitrixWorkspaceAppReleaseClear = 'LTSR'}
+}
+
+Switch ($CitrixWorkspaceAppArchitecture) {
+    1 { $CitrixWorkspaceAppArchitectureClear = 'x86' }
+    2 { $CitrixWorkspaceAppArchitectureClear = 'x64' }
+    default { $CitrixWorkspaceAppArchitectureClear = $ArchitectureClear }
 }
 
 If ($ControlUpAgent_Architecture -ne "") {
@@ -11540,6 +10850,26 @@ If ($Download -eq "1") {
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+    function Invoke-NeverRedEvergreenUpdate {
+        $EvergreenUpdateWarnings = @()
+        Update-Evergreen -WarningAction SilentlyContinue -WarningVariable EvergreenUpdateWarnings
+
+        foreach ($EvergreenUpdateWarning in $EvergreenUpdateWarnings) {
+            $WarningMessage = if ($EvergreenUpdateWarning -is [System.Management.Automation.WarningRecord]) {
+                $EvergreenUpdateWarning.Message
+            }
+            else {
+                [string]$EvergreenUpdateWarning
+            }
+
+            # Windows PowerShell 5.1 has no Invoke-WebRequest -Resume parameter.
+            # Evergreen validates the existing local cache afterwards, so suppress only this known warning.
+            if ($WarningMessage -notmatch '(?i)\bResume\b') {
+                Write-Warning $WarningMessage
+            }
+        }
+    }
+
     If (!($NoPSModuleCheck)) {
         #// Mark: Install / Update PowerShell module
         Write-Host -ForegroundColor DarkGray "Install / Update PowerShell module!"
@@ -11559,7 +10889,7 @@ If ($Download -eq "1") {
             $ea = $estringver | Select-Object Moduleversion -ExpandProperty Moduleversion
             Write-Host -ForegroundColor Green "Install Evergreen module done. Version"$ea
             Write-Output ""
-            Update-Evergreen
+            Invoke-NeverRedEvergreenUpdate
             # Check Evergreen application cache
             $EvergreenCache = "$env:LOCALAPPDATA\Evergreen"
             $EvergreenApps = "$EvergreenCache\Apps"
@@ -11632,7 +10962,7 @@ If ($Download -eq "1") {
             if ([version]"$ea" -ge [version]"$eb") {
                 Write-Host -ForegroundColor Green "Installed Evergreen module version is up to date."
                 Write-Output ""
-                Update-Evergreen
+                Invoke-NeverRedEvergreenUpdate
                 # Check Evergreen application cache
                 $EvergreenCache = "$env:LOCALAPPDATA\Evergreen"
                 $EvergreenApps = "$EvergreenCache\Apps"
@@ -11702,7 +11032,7 @@ If ($Download -eq "1") {
                 $ea = $estringver | Select-Object Moduleversion -ExpandProperty Moduleversion
                 Write-Host -ForegroundColor Green "Update Evergreen module done. Version"$ea
                 Write-Output ""
-                Update-Evergreen
+                Invoke-NeverRedEvergreenUpdate
                 # Check Evergreen application cache
                 $EvergreenCache = "$env:LOCALAPPDATA\Evergreen"
                 $EvergreenApps = "$EvergreenCache\Apps"
@@ -11990,7 +11320,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             If ($CleanUp -eq '1') {
                 $1PasswordV = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*1Password*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
@@ -12040,6 +11370,9 @@ If ($Download -eq "1") {
         $Product = "7-Zip"
         $PackageName = "7-Zip_" + "$7ZipArchitectureClear"
         $7ZipD = Get-7-Zip | Where-Object { $_.Architecture -eq "$7ZipArchitectureClear"}
+        if (-not $7ZipD -or -not $7ZipD.Version -or -not $7ZipD.uri) {
+            throw "Could not determine a valid 7-Zip version and download URL for architecture $7ZipArchitectureClear from the GitHub releases API."
+        }
         $Version = $7ZipD.Version
         $URL = $7ZipD.uri
         Add-Content -Path "$FWFile" -Value "$URL"
@@ -12066,7 +11399,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $7ZipArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -12117,7 +11450,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Include *.msp, *.log, Version.txt, Download* -Exclude *.msi, *.cab -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $AdobeProArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -12213,7 +11546,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $AdobeLanguageClear $AdobeArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -12414,7 +11747,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting Download of $Product $AdoptOpenJDKVersionClear $AdoptOpenJDKArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -12460,7 +11793,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting Download of $Product version $Version"
                 If ($WhatIf -eq '0') {
@@ -12509,7 +11842,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -12556,11 +11889,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -exclude SDelete,DelProf2,Citrix Optimizer
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -12607,11 +11940,11 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\BIS-F\$Product1\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$PSScriptRoot\BIS-F\$Product1\Version.txt" -Value "$Version1"
                 }
                 Write-Host "Starting download of $Product1 version $Version1"
                 If ($WhatIf -eq '0') {
                     Get-Download $URL1 "$PSScriptRoot\BIS-F\$Product1\" $Source1 -includeStats
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\BIS-F\$Product1\Version.txt" -Version "$Version1" -DownloadedFile (Join-Path "$PSScriptRoot\BIS-F\$Product1\" $Source1)
                     expand-archive -path "$PSScriptRoot\BIS-F\$Product1\$Source1" -destinationpath "$PSScriptRoot\BIS-F\$Product1\$Product1"
                     Remove-Item -Path "$PSScriptRoot\BIS-F\$Product1\$Source1" -Force
                     Write-Verbose "Stop logging"
@@ -12650,11 +11983,11 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\BIS-F\$Product2\*" -Exclude *.ps1, *.lnk -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$PSScriptRoot\BIS-F\$Product2\Version.txt" -Value "$Version2"
                 }
                 Write-Host "Starting download of $Product2 version $Version2"
                 If ($WhatIf -eq '0') {
                     Get-Download $URL2 "$PSScriptRoot\BIS-F\$Product2\" $Source2 -includeStats
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\BIS-F\$Product2\Version.txt" -Version "$Version2" -DownloadedFile (Join-Path "$PSScriptRoot\BIS-F\$Product2\" $Source2)
                     expand-archive -path "$PSScriptRoot\BIS-F\$Product2\$Source2" -destinationpath "$PSScriptRoot\BIS-F\$Product2"
                     Remove-Item -Path "$PSScriptRoot\BIS-F\$Product2\$Source2" -Force
                     Remove-Item -Path "$PSScriptRoot\BIS-F\$Product2\sdelete64a.exe" -Force
@@ -12696,11 +12029,11 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\BIS-F\$Product3\*" -Exclude *.ps1, *.lnk -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$PSScriptRoot\BIS-F\$Product3\Version.txt" -Value "$Version3"
                 }
                 Write-Host "Starting download of $Product3 version $Version3"
                 If ($WhatIf -eq '0') {
                     Get-Download $URL3 "$PSScriptRoot\BIS-F\$Product3\" $Source3 -includeStats
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\BIS-F\$Product3\Version.txt" -Version "$Version3" -DownloadedFile (Join-Path "$PSScriptRoot\BIS-F\$Product3\" $Source3)
                     expand-archive -path "$PSScriptRoot\BIS-F\$Product3\$Source3" -destinationpath "$PSScriptRoot\BIS-F\$Product3"
                     $DelProf2Path = "Delprof2 " + $Version3 + "\DelProf2.exe"
                     $DelProf2Path2 = "Delprof2 " + $Version3
@@ -12751,7 +12084,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -12812,7 +12145,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting download of $Product $CiscoWebexTeamsArchitectureClear version $Version"
                 If ($WhatIf -eq '0') {
@@ -12858,7 +12191,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting download of $Product $CiscoWebexTeamsArchitectureClear version $Version"
                 If ($WhatIf -eq '0') {
@@ -12907,7 +12240,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\Citrix\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting Download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -12955,7 +12288,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\Citrix\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting Download of $Product $CitrixHypervisorToolsArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -12974,7 +12307,7 @@ If ($Download -eq "1") {
 
     #// Mark: Download Citrix WorkspaceApp
     If ($Citrix_WorkspaceApp -eq 1) {
-        $Product = "Citrix WorkspaceApp $CitrixWorkspaceAppReleaseClear"
+        $Product = "Citrix WorkspaceApp $CitrixWorkspaceAppReleaseClear $CitrixWorkspaceAppArchitectureClear"
         Switch ($CitrixWorkspaceAppRelease) {
             0 {$PackageName = "CitrixWorkspaceApp"}
             1 {$PackageName = "CitrixWorkspaceApp"}
@@ -12983,10 +12316,11 @@ If ($Download -eq "1") {
         }
         If ($CitrixWorkspaceAppReleaseClear -eq "Current") {
             #$WSACD = Get-WorkspaceAppCurrent
-            $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction:SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" }
+            $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction:SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" -and $_.Architecture -eq $CitrixWorkspaceAppArchitectureClear } | Select-Object -First 1
         } else {
-            $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction:SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" }
+            $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction:SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" -and $_.Architecture -eq $CitrixWorkspaceAppArchitectureClear } | Select-Object -First 1
         }
+        If (!$WSACD) { throw "Citrix Workspace App $CitrixWorkspaceAppReleaseClear ($CitrixWorkspaceAppArchitectureClear) ist in den Evergreen-Daten nicht verfügbar." }
         $Version = $WSACD.version
         If ($Version -eq "0.0.0.0") {
             $Version = ([regex]::Match($WSACD.uri, 'CitrixWorkspaceApp([\d\.]+)\.exe')).Groups[1].Value
@@ -13039,12 +12373,12 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\Citrix\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\Citrix\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 #Write-Host $Url
                 Get-Download $URL "$PSScriptRoot\Citrix\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\Citrix\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\Citrix\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -13205,7 +12539,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $ControlUpAgentArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -13253,7 +12587,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse -Exclude "DevRegCode.txt, TenantName.txt"
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -13301,7 +12635,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product for $ControlUpRemoteDXEUCClear version $Version"
             If ($WhatIf -eq '0') {
@@ -13349,7 +12683,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -13400,7 +12734,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $deviceTRUSTArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -13482,11 +12816,12 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $DittoChannelClear channel $DittoArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
                 Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\" + ($Source))
+                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -13532,12 +12867,13 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                 Set-Content -Path "$PSScriptRoot\$Product\Hash.txt" -Value "$FZHash"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\" + ($Source)) -UserAgent 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.103 Safari/537.36'
+                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -13590,7 +12926,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $FoxitPDFEditorLanguageClear version $Version"
             If ($WhatIf -eq '0') {
@@ -13638,7 +12974,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $FoxitReaderLanguageClear version $Version"
             If ($WhatIf -eq '0') {
@@ -13726,11 +13062,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -13774,7 +13110,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $GitForWindowsArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -13863,7 +13199,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $GoogleChromeChannelClear channel $GoogleChromeArchitectureClear version $NewChromeVersion"
             If ($WhatIf -eq '0') {
@@ -14011,7 +13347,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -14058,11 +13394,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -14105,11 +13441,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -14153,7 +13489,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $ImageGlassArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -14201,7 +13537,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $IrfanViewArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -14263,7 +13599,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -14310,11 +13646,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -14370,11 +13706,11 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                 }
                 Write-Host "Starting download of $Product version $Version"
                 If ($WhatIf -eq '0') {
                     Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                     Write-Verbose "Stop logging"
                     Stop-Transcript | Out-Null
                 }
@@ -14415,11 +13751,11 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                 }
                 Write-Host "Starting download of $Product version $Version"
                 If ($WhatIf -eq '0') {
                     Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                     Write-Verbose "Stop logging"
                     Stop-Transcript | Out-Null
                 }
@@ -14502,7 +13838,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSDotNetFrameworkChannelClear channel $MSDotNetFrameworkArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -14530,6 +13866,19 @@ If ($Download -eq "1") {
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
         $CurrentVersion = Get-Content -Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -EA SilentlyContinue
+        $EvergreenVersion = [string]$Version
+        $EvergreenVersionPath = "$PSScriptRoot\$Product\$MS365AppsChannelClear\EvergreenVersion.txt"
+        $LastEvergreenVersion = Get-Content -Path $EvergreenVersionPath -ErrorAction SilentlyContinue
+        $InstalledOfficeVersion = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -like "*Microsoft 365*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
+        if (-not $InstalledOfficeVersion) { $InstalledOfficeVersion = (Get-ItemProperty HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -like "*Microsoft 365*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1 }
+        if ($LastEvergreenVersion -eq $EvergreenVersion -and $CurrentVersion -and $InstalledOfficeVersion) {
+            try {
+                if ([version]$InstalledOfficeVersion -ge [version]$CurrentVersion) {
+                    Write-Host -ForegroundColor Cyan "Evergreen still reports $EvergreenVersion, but the cached Office CDN build $CurrentVersion is already installed; skipping the repeated download."
+                    $Version = $CurrentVersion
+                }
+            } catch { }
+        }
         Write-Host -ForegroundColor Magenta "Download $Product $MS365AppsChannelClear setup file"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
@@ -14561,9 +13910,6 @@ If ($Download -eq "1") {
                 $XML.Save("$PSScriptRoot\$Product\$MS365AppsChannelClear\remove.xml")
                 Write-Host -ForegroundColor Green "Create remove.xml finished!"
             }
-            If ($OldInstall) {
-                Remove-Item "$PSScriptRoot\$Product\$MS365AppsChannelClear\install.xml"
-            }
             If (!(Test-Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\install.xml" -PathType leaf)) {
                 If ($MS365AppsInstallerClear -eq 'Machine Based') {
                     Write-Host "Create install.xml for Machine Based Install"
@@ -14582,13 +13928,13 @@ If ($Download -eq "1") {
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                         $Node3.SetAttribute("ID","$MS365AppsLanguageClear")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Teams")
+                        $Node3.SetAttribute("ID","Groove")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","Lync")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Groove")
-                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","OneDrive")
+                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                        $Node3.SetAttribute("ID","Teams")
                     If ($MS365Apps_Visio -eq '1') {
                         Write-Host "Add Microsoft Visio to install.xml for Machine Based Install"
                         [System.XML.XMLElement]$Node2 = $Node1.AppendChild($XML.CreateElement("Product"))
@@ -14599,13 +13945,13 @@ If ($Download -eq "1") {
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                             $Node3.SetAttribute("ID","$MS365AppsVisioLanguageClear")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Teams")
+                            $Node3.SetAttribute("ID","Groove")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","Lync")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Groove")
-                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","OneDrive")
+                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                            $Node3.SetAttribute("ID","Teams")
                     }
                     If ($MS365Apps_Project -eq '1') {
                         Write-Host "Add Microsoft Project to install.xml for Machine Based Install"
@@ -14617,13 +13963,13 @@ If ($Download -eq "1") {
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                             $Node3.SetAttribute("ID","$MS365AppsProjectLanguageClear")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Teams")
+                            $Node3.SetAttribute("ID","Groove")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","Lync")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Groove")
-                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","OneDrive")
+                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                            $Node3.SetAttribute("ID","Teams")
                     }
                     [System.XML.XMLElement]$Node1 = $Root.AppendChild($XML.CreateElement("Display"))
                         $Node1.SetAttribute("Level","None")
@@ -14665,13 +14011,13 @@ If ($Download -eq "1") {
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                         $Node3.SetAttribute("ID","$MS365AppsLanguageClear")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Teams")
+                        $Node3.SetAttribute("ID","Groove")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","Lync")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Groove")
-                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","OneDrive")
+                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                        $Node3.SetAttribute("ID","Teams")
                     If ($MS365Apps_Visio -eq '1') {
                         Write-Host "Add Microsoft Visio to install.xml for User Based Install"
                         [System.XML.XMLElement]$Node2 = $Node1.AppendChild($XML.CreateElement("Product"))
@@ -14682,13 +14028,13 @@ If ($Download -eq "1") {
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                             $Node3.SetAttribute("ID","$MS365AppsVisioLanguageClear")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Teams")
+                            $Node3.SetAttribute("ID","Groove")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","Lync")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Groove")
-                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","OneDrive")
+                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                            $Node3.SetAttribute("ID","Teams")
                     }
                     If ($MS365Apps_Project -eq '1') {
                         Write-Host "Add Microsoft Project to install.xml for User Based Install"
@@ -14700,13 +14046,13 @@ If ($Download -eq "1") {
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                             $Node3.SetAttribute("ID","$MS365AppsProjectLanguageClear")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Teams")
+                            $Node3.SetAttribute("ID","Groove")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","Lync")
                         [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                            $Node3.SetAttribute("ID","Groove")
-                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                             $Node3.SetAttribute("ID","OneDrive")
+                        [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                            $Node3.SetAttribute("ID","Teams")
                     }
                     [System.XML.XMLElement]$Node1 = $Root.AppendChild($XML.CreateElement("Display"))
                         $Node1.SetAttribute("Level","None")
@@ -14742,22 +14088,20 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\$MS365AppsChannelClear\*" -Recurse -Exclude install.xml,remove.xml
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product $MS365AppsChannelClear version $Version setup file"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\$MS365AppsChannelClear" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MS365AppsChannelClear" $Source)
                 if ($Download365 -eq 1) {
                     Write-Host ""
                     Write-Host -ForegroundColor Yellow "Downloading Microsoft 365 Office files..."
                     $DownloadArgs = "/download install.xml"
-                    Push-Location "$PSScriptRoot\$Product\$MS365AppsChannelClear"
-                    Start-Process `
-                        -FilePath ".\setup.exe" `
-                        -ArgumentList $DownloadArgs `
-                        -Wait `
-                        -NoNewWindow
-                    Pop-Location
+                    Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DownloadArgs -WorkingDirectory "$PSScriptRoot\$Product\$MS365AppsChannelClear"
+                    $OfficePayload = Get-OfficePayloadInfo -DataPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data"
+                    Remove-PendingDownloadVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt"
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -Version $OfficePayload.Version -DownloadedFile $OfficePayload.File
+                    Set-Content -LiteralPath $EvergreenVersionPath -Value $EvergreenVersion -Encoding UTF8 -ErrorAction Stop
                     Write-Host -ForegroundColor Green "Office installation files downloaded."
                 }
                 Write-Verbose "Stop logging"
@@ -14831,7 +14175,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSWindowsAppChannelClear release $MSWindowsAppArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -14879,7 +14223,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -14927,7 +14271,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSAzureDataStudioChannelClear $MSAzureDataStudioArchitectureClear $MSAzureDataStudioModeClear version $Version"
             If ($WhatIf -eq '0') {
@@ -14948,7 +14292,10 @@ If ($Download -eq "1") {
     If ($MSEdge -eq 1) {
         $Product = "Microsoft Edge"
         $PackageName = "MicrosoftEdgeEnterprise_" + "$MSEdgeArchitectureClear" + "_$MSEdgeChannelClear"
-        $EdgeD = Get-EvergreenApp -Name MicrosoftEdge | Where-Object {$_.Release -eq "Enterprise" -and $_.Channel -eq "$MSEdgeChannelClear" -and $_.Architecture -eq "$MSEdgeArchitectureClear" }
+        $EdgeD = Get-EvergreenApp -Name MicrosoftEdge | Where-Object {$_.Release -eq "Enterprise" -and $_.Channel -eq "$MSEdgeChannelClear" -and $_.Architecture -eq "$MSEdgeArchitectureClear" } | Select-Object -First 1
+        if (-not $EdgeD -or -not $EdgeD.Version -or -not $EdgeD.uri) {
+            throw "Evergreen returned no usable Microsoft Edge Enterprise package for channel $MSEdgeChannelClear and architecture $MSEdgeArchitectureClear."
+        }
         $Version = $EdgeD.Version
         $EdgeSplit = $Version.split(".")
         $EdgeStrings = ([regex]::Matches($Version, "\." )).count
@@ -15020,7 +14367,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$NewVersion"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$NewVersion"
             }
             Write-Host "Starting download of $Product $MSEdgeChannelClear channel $MSEdgeArchitectureClear version $NewVersion"
             If ($WhatIf -eq '0') {
@@ -15288,7 +14635,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$NewVersion"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$NewVersion"
             }
             Write-Host "Starting download of $Product $MSEdgeWebView2ArchitectureClear version $NewVersion"
             If ($WhatIf -eq '0') {
@@ -15309,13 +14656,13 @@ If ($Download -eq "1") {
     If ($MSFSLogix -eq 1) {
         $Product = "Microsoft FSLogix"
         $PackageName = "FSLogixAppsSetup_" + "$MSFSLogixChannelCLear"
-        If ($MSFSLogixChannelClear -eq "Stable") {
-            $MSFSLogixD = Get-MSFSLogix
-        } else {
-            $MSFSLogixD = Get-EvergreenApp -Name MicrosoftFSLogixApps -ea silentlyContinue -WarningAction silentlyContinue | Where-Object { $_.Channel -eq "$MSFSLogixChannelClear"}
-            If (!($MSFSLogixD.uri)) {
-                $MSFSLogixD = Get-EvergreenApp -Name MicrosoftFSLogixApps -ea silentlyContinue -WarningAction silentlyContinue | Where-Object { $_.Channel -eq "Production"}
-            }
+        $MSFSLogixRequestedChannel = if ($MSFSLogixChannelClear -eq "Stable") { "Production" } else { $MSFSLogixChannelClear }
+        $MSFSLogixD = Get-EvergreenApp -Name MicrosoftFSLogixApps -ErrorAction Stop -WarningAction SilentlyContinue | Where-Object { $_.Channel -eq $MSFSLogixRequestedChannel } | Select-Object -First 1
+        If (!($MSFSLogixD.uri) -and $MSFSLogixRequestedChannel -ne "Production") {
+            $MSFSLogixD = Get-EvergreenApp -Name MicrosoftFSLogixApps -ErrorAction Stop -WarningAction SilentlyContinue | Where-Object { $_.Channel -eq "Production" } | Select-Object -First 1
+        }
+        If (!($MSFSLogixD.uri) -or !($MSFSLogixD.Version)) {
+            throw "Evergreen returned no usable FSLogix package for channel $MSFSLogixRequestedChannel."
         }
         If ($MSFSLogixD.Date -eq "07.04.2025") {
             $Version = "3.25.401.15305"
@@ -15323,11 +14670,15 @@ If ($Download -eq "1") {
             $Version = "3.25.626.21064"
         } elseif (($MSFSLogixD.Version -eq "25.09") ) {
             $Version = "3.25.822.19044"
+        } elseif (($MSFSLogixD.Date -eq "13.01.2026") ) {
+            $Version = "3.26.102.18413"
         } elseif (($MSFSLogixD.Date -eq "04.02.2026") ) {
             $Version = "3.26.126.19110"
-        } else {
+        } elseif ($MSFSLogixD.Version -match '^\d+\.\d+\.\d+\.\d+$') {
             $Version = $MSFSLogixD.Version
-        } 
+        } else {
+            throw "The FSLogix release tag '$($MSFSLogixD.Version)' has no mapped four-part installer version. Update the release mapping before downloading to avoid mismatching the package and installed version."
+        }
         $URL = $MSFSLogixD.uri
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "zip"
@@ -15353,13 +14704,19 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\$MSFSLogixChannelClear\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 $FolderPath = "FSLogix_Apps_" + $Version
             }
             Write-Host "Starting download of $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
                 Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\$MSFSLogixChannelClear\" + ($Source))
+                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" $Source)
                 expand-archive -path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -destinationpath "$PSScriptRoot\$Product\$MSFSLogixChannelClear"
+                $FSLogixExtractedFolder = Get-ChildItem -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Directory | Where-Object { $_.Name -like "FSLogix_Apps_*" } | Select-Object -First 1
+                if (-not $FSLogixExtractedFolder) {
+                    throw "The downloaded FSLogix archive did not contain the expected FSLogix_Apps_* folder."
+                }
+                $FolderPath = $FSLogixExtractedFolder.Name
                 Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -Force
                 Switch ($MSFSLogixArchitectureClear) {
                     x86 {
@@ -15460,13 +14817,13 @@ If ($Download -eq "1") {
                 [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                     $Node3.SetAttribute("ID","$MSOfficeLanguageClear")
                 [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                    $Node3.SetAttribute("ID","Teams")
+                    $Node3.SetAttribute("ID","Groove")
                 [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                     $Node3.SetAttribute("ID","Lync")
                 [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                    $Node3.SetAttribute("ID","Groove")
-                [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                     $Node3.SetAttribute("ID","OneDrive")
+                [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                    $Node3.SetAttribute("ID","Teams")
                 If ($MSOffice_Visio -eq '1') {
                     Write-Host "Add Microsoft Visio to install.xml for install."
                     [System.XML.XMLElement]$Node2 = $Node1.AppendChild($XML.CreateElement("Product"))
@@ -15477,13 +14834,13 @@ If ($Download -eq "1") {
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                         $Node3.SetAttribute("ID","$MSOfficeVisioLanguageClear")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Teams")
+                        $Node3.SetAttribute("ID","Groove")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","Lync")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Groove")
-                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","OneDrive")
+                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                        $Node3.SetAttribute("ID","Teams")
                 }
                 If ($MSOffice_Project -eq '1') {
                     Write-Host "Add Microsoft Project to install.xml for install."
@@ -15495,13 +14852,13 @@ If ($Download -eq "1") {
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("Language"))
                         $Node3.SetAttribute("ID","$MSOfficeProjectLanguageClear")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Teams")
+                        $Node3.SetAttribute("ID","Groove")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","Lync")
                     [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
-                        $Node3.SetAttribute("ID","Groove")
-                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
                         $Node3.SetAttribute("ID","OneDrive")
+                    [System.XML.XMLElement]$Node3 = $Node2.AppendChild($XML.CreateElement("ExcludeApp"))
+                        $Node3.SetAttribute("ID","Teams")
                 }
                 [System.XML.XMLElement]$Node1 = $Root.AppendChild($XML.CreateElement("Display"))
                     $Node1.SetAttribute("Level","None")
@@ -15533,11 +14890,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse -Exclude install.xml,remove.xml
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version setup file"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 If ($Download365 -eq 1) {
                     Write-Host ""
                     Write-Host -ForegroundColor Yellow "Downloading $Product Office files..."
@@ -15548,13 +14905,7 @@ If ($Download -eq "1") {
                     If (!(Test-Path "$OfficePath\install.xml")) {
                         Throw "install.xml not found: $OfficePath\install.xml"
                     }
-                    $Process = Start-Process `
-                        -FilePath "$OfficePath\setup.exe" `
-                        -ArgumentList "/download `"$OfficePath\install.xml`"" `
-                        -WorkingDirectory $OfficePath `
-                        -Wait `
-                        -PassThru `
-                        -NoNewWindow
+                    $Process = Invoke-OfficeProcess -FilePath "$OfficePath\setup.exe" -ArgumentList "/download `"$OfficePath\install.xml`"" -WorkingDirectory $OfficePath
                     If ($Process.ExitCode -eq 0) {
                         Write-Host -ForegroundColor Green "Download of $Product Office files finished!"
                     }
@@ -15629,7 +14980,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSOneDriveRingClear ring $MSOneDriveArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -15638,13 +14989,7 @@ If ($Download -eq "1") {
                     Write-Host ""
                     Write-Host -ForegroundColor Yellow "Starting download of $Product install files"
                     $DownloadArgs = "/download install.xml"
-                    Push-Location "$PSScriptRoot\$Product"
-                    Start-Process `
-                        -FilePath ".\setup.exe" `
-                        -ArgumentList $DownloadArgs `
-                        -Wait `
-                        -NoNewWindow
-                    Pop-Location
+                    Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DownloadArgs -WorkingDirectory "$PSScriptRoot\$Product"
                     Write-Host -ForegroundColor Green "Download of $Product install files finished!"
                     Write-Output ""
                 }
@@ -15741,7 +15086,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$NewVersion"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$NewVersion"
             }
             Write-Host "Starting download of $Product $MSPowerBIDesktopArchitectureClear version $NewVersion"
             If ($WhatIf -eq '0') {
@@ -15827,7 +15172,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$NewVersion"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$NewVersion"
             }
             Write-Host "Starting download of $Product version $NewVersion"
             If ($WhatIf -eq '0') {
@@ -15912,7 +15257,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSPowerShellReleaseClear Release $MSPowerShellArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -15960,7 +15305,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -16018,7 +15363,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSSQLServerManagementStudioLanguageClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16039,7 +15384,7 @@ If ($Download -eq "1") {
     If ($MSSysinternals -eq 1) {
         $Product = "Microsoft Sysinternals"
         $PackageName = "SysinternalsSuite"
-        $MSSysinternalsD = Get-NevergreenApp -Name MicrosoftSysinternals | Where-Object { $_.Type -eq "Zip" -and $_.Architecture -eq "Multi" -and $_.Name -eq "Microsoft Sysinternals Suite" }
+        $MSSysinternalsD = Get-MicrosoftSysInternals
         $Version = $MSSysinternalsD.Version
         If ($Version) {
             $CurrentWSASplit = $Version.split(".")
@@ -16104,11 +15449,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product" $Source)
                 expand-archive -path "$PSScriptRoot\$Product\$Source" -destinationpath "$PSScriptRoot\$Product"
                 Remove-Item -Path "$PSScriptRoot\$Product\$Source" -Force
                 Write-Verbose "Stop logging"
@@ -16178,7 +15523,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting download of $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear version $Version"
                 If ($WhatIf -eq '0') {
@@ -16241,7 +15586,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting download of $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear version $Version"
                 If ($WhatIf -eq '0') {
@@ -16327,7 +15672,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Exclude *.exe -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product release $MSTeamsNewArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16376,7 +15721,7 @@ If ($Download -eq "1") {
                 Remove-Item "$PSScriptRoot\$Product\*14*$MSVisualCPlusPlusRuntimeArchitectureClear*" -Recurse
                 Remove-Item "$PSScriptRoot\$Product\*$MSVisualCPlusPlusRuntimeArchitectureClear $CurrentVersion.log" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product release 14 $MSVisualCPlusPlusRuntimeArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16424,7 +15769,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -16472,7 +15817,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MSVisualStudioCodeChannelClear channel $MSVisualStudioCodeArchitectureClear $MSVisualStudioCodeModeClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16520,7 +15865,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MindView7LanguageClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16577,7 +15922,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $FirefoxChannelClear $FFLanguageLongClear $FirefoxArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16697,7 +16042,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $MozillaThunderbirdLanguageLongClear $MozillaThunderbirdArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16812,11 +16157,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -16860,7 +16205,7 @@ If ($Download -eq "1") {
                 }
                 Get-ChildItem "$PSScriptRoot\$Product\" -Exclude lang | Remove-Item -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -16908,7 +16253,7 @@ If ($Download -eq "1") {
                 }
                 Get-ChildItem "$PSScriptRoot\$Product\" -Exclude lang | Remove-Item -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $NotepadPlusPlusArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -16994,7 +16339,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*$openJDKArchitectureClear*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product release $OpenJDKPackageClear $openJDKArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17044,7 +16389,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*$openJDKArchitectureClear*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting download of $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear version $Version"
                 If ($WhatIf -eq '0') {
@@ -17093,7 +16438,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -17141,7 +16486,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $OpenWebStartArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17189,7 +16534,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $OperaBrowserChannelClear $OperaBrowserArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17241,7 +16586,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*$OracleJava8ArchitectureClear*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $OracleJava8ArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17285,7 +16630,7 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product\*$OracleJava8Architecture2Clear*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$VersionPath" -Value "$Version"
+                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 }
                 Write-Host "Starting download of $Product $OracleJava8Architecture2Clear version $Version"
                 If ($WhatIf -eq '0') {
@@ -17335,7 +16680,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $PaintDotNetArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17421,11 +16766,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -17469,7 +16814,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $pdfforgePDFCreatorChannelClear edition version $Version"
             If ($WhatIf -eq '0') {
@@ -17517,7 +16862,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -17565,7 +16910,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $PeaZipArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17613,7 +16958,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $PuttyChannelClear $PuTTYArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17666,11 +17011,11 @@ If ($Download -eq "1") {
                         }
                         Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                         Start-Transcript $LogPS | Out-Null
-                        Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                     }
                     Write-Host "Starting download of $Product version $Version"
                     If ($WhatIf -eq '0') {
                         Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                        Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                         Write-Verbose "Stop logging"
                         Stop-Transcript | Out-Null
                     }
@@ -17715,11 +17060,11 @@ If ($Download -eq "1") {
                         }
                         Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                         Start-Transcript $LogPS | Out-Null
-                        Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                     }
                     Write-Host "Starting download of $Product version $Version"
                     If ($WhatIf -eq '0') {
                         Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                        Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                         Write-Verbose "Stop logging"
                         Stop-Transcript | Out-Null
                     }
@@ -17764,11 +17109,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -17812,7 +17157,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -17859,11 +17204,11 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -17907,7 +17252,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $SlackArchitectureClear $SlackPlatformClear version $Version"
             If ($WhatIf -eq '0') {
@@ -17961,7 +17306,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $SumatraPDFArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18012,7 +17357,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $TeamViewerArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18060,7 +17405,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -18108,7 +17453,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $TechSmithSnagItArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18156,7 +17501,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $TotalCommanderArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18181,6 +17526,16 @@ If ($Download -eq "1") {
                 $PackageName = "TreeSize_Free"
                 $TreeSizeFreeD = Get-EvergreenApp -Name JamTreeSizeFree
                 $Version = $TreeSizeFreeD.Version
+                if (-not $Version -or -not $TreeSizeFreeD.uri) {
+                    throw "Evergreen returned no usable TreeSize Free version or download URL."
+                }
+                $TreeSizeIsServer = (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1
+                $TreeSizeFreeServerBlocked = $false
+                try {
+                    $TreeSizeParsedVersion = [version]$Version
+                    if ($TreeSizeIsServer -and $TreeSizeParsedVersion -gt [version]'4.7.2') { $TreeSizeFreeServerBlocked = $true }
+                }
+                catch { throw "Could not parse TreeSize Free version '$Version'." }
                 $VersionC = ([regex]::Matches($Version, "\." )).count
                 If ($VersionC -ne 2){
                     $Version = $Version.Insert(3,'.')
@@ -18191,13 +17546,18 @@ If ($Download -eq "1") {
                 $Source = "$PackageName" + "." + "$InstallerType"
                 $CurrentVersion = Get-Content -Path "$PSScriptRoot\$Product\Version.txt" -EA SilentlyContinue
                 $CurrentVersionC = ([regex]::Matches($CurrentVersion, "\." )).count
-                If ($CurrentVersionC -ne 2){
+                If ($CurrentVersion -and $CurrentVersionC -ne 2){
                     $CurrentVersion = $CurrentVersion.Insert(3,'.')
                 }
                 Write-Host -ForegroundColor Magenta "Download $Product"
                 Write-Host "Download Version: $Version"
                 Write-Host "Current Version:  $CurrentVersion"
-                If ($CurrentVersion -lt $Version) {
+                If ($TreeSizeFreeServerBlocked) {
+                    Write-Host -ForegroundColor Yellow "Skip TreeSize Free ${Version}: releases newer than 4.7.2 are not supported on Windows Server."
+                    DS_WriteLog "W" "Skip TreeSize Free $Version on Windows Server; the Free edition is not supported above 4.7.2." $LogFile
+                    Write-Output ""
+                }
+                ElseIf ($CurrentVersion -lt $Version) {
                     Write-Host -ForegroundColor Green "Update available"
                     If ($WhatIf -eq '0') {
                         If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -18213,11 +17573,11 @@ If ($Download -eq "1") {
                         }
                         Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                         Start-Transcript $LogPS | Out-Null
-                        Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                     }
                     Write-Host "Starting download of $Product version $Version"
                     If ($WhatIf -eq '0') {
                         Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                        Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                         Write-Verbose "Stop logging"
                         Stop-Transcript | Out-Null
                     }
@@ -18266,11 +17626,11 @@ If ($Download -eq "1") {
                         }
                         Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                         Start-Transcript $LogPS | Out-Null
-                        Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                     }
                     Write-Host "Starting download of $Product version $Version"
                     If ($WhatIf -eq '0') {
                         Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                        Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                         Write-Verbose "Stop logging"
                         Stop-Transcript | Out-Null
                     }
@@ -18316,7 +17676,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $VLCPlayerArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18364,7 +17724,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $VMwareToolsArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18412,7 +17772,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $WinMergeArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18460,7 +17820,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $WinRARChannelClear release $WinRARLanguageClear $WinRARArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18508,12 +17868,12 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$Version"
                 Set-Content -Path "$PSScriptRoot\$Product\Hash.txt" -Value "$WinSCPHash"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$Version" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -18566,7 +17926,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product $WiresharkArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
@@ -18614,7 +17974,7 @@ If ($Download -eq "1") {
                 }
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Set-Content -Path "$VersionPath" -Value "$Version"
+                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
@@ -18666,11 +18026,12 @@ If ($Download -eq "1") {
                         }
                         Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                         Start-Transcript $LogPS | Out-Null
-                        Set-Content -Path "$VersionPath" -Value "$Version"
+                        Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                     }
                     Write-Host "Starting download of $Product $ZoomArchitectureClear version $Version"
                     If ($WhatIf -eq '0') {
                         Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\" + ($Source))
+                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                         #Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
                         Write-Verbose "Stop logging"
                         Stop-Transcript | Out-Null
@@ -18743,11 +18104,12 @@ If ($Download -eq "1") {
                         }
                         Remove-Item "$PSScriptRoot\$Product\*" -Recurse
                         Start-Transcript $LogPS | Out-Null
-                        Set-Content -Path "$PSScriptRoot\$Product\Version.txt" -Value "$VersionApps"
                     }
                     Write-Host "Starting download of $Product version $Version"
                     If ($WhatIf -eq '0') {
                         Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\" + ($Source))
+                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
+                        Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\Version.txt" -Version "$VersionApps" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\" $Source)
                         #Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
                         Write-Verbose "Stop logging"
                         Stop-Transcript | Out-Null
@@ -18819,11 +18181,11 @@ If ($Download -eq "1") {
                     }
                     Remove-Item "$PSScriptRoot\$Product2\*" -Recurse
                     Start-Transcript $LogPS | Out-Null
-                    Set-Content -Path "$PSScriptRoot\$Product2\Version.txt" -Value "$Version2"
                 }
                 Write-Host "Starting download of $Product2 version $Version2"
                 If ($WhatIf -eq '0') {
                     Invoke-WebRequest -Uri $URL2 -OutFile ("$PSScriptRoot\$Product2\" + ($Source2))
+                    Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product2\Version.txt" -Version "$Version2" -DownloadedFile (Join-Path "$PSScriptRoot\$Product2\" $Source2)
                     #Get-Download $URL "$PSScriptRoot\$Product2\" $Source2 -includeStats
                     Write-Verbose "Stop logging"
                     Stop-Transcript | Out-Null
@@ -19182,7 +18544,7 @@ If ($Install -eq "1") {
         }
         If ($CleanUp -eq '1') {
             If ($WhatIf -eq '0') {
-                Remove-Item "$PSScriptRoot\$Product\*" -Recurse(Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Temurin*8*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -Last 1
+                Remove-Item "$PSScriptRoot\$Product\*" -Recurse
             }
             Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
             DS_WriteLog "-" "" $LogFile
@@ -20023,7 +19385,7 @@ If ($Install -eq "1") {
 
     #// Mark: Install Citrix WorkspaceApp
     If ($Citrix_WorkspaceApp -eq 1) {
-        $Product = "Citrix WorkspaceApp $CitrixWorkspaceAppReleaseClear"
+        $Product = "Citrix WorkspaceApp $CitrixWorkspaceAppReleaseClear $CitrixWorkspaceAppArchitectureClear"
         # Check, if a new version is available
         Switch ($CitrixWorkspaceAppRelease) {
             0 {$CWAInstaller = "CitrixWorkspaceApp.exe"}
@@ -20135,7 +19497,9 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $WSA"
-        If (!$WSACompare -or ($WSACompare -lt $VersionCompare)) {
+        $CWAInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x86') { Join-Path ${env:ProgramFiles(x86)} 'Citrix\ICA Client' } else { Join-Path $env:ProgramFiles 'Citrix\ICA Client' }
+        $CWAArchitectureMatches = Test-Path -LiteralPath $CWAInstallRoot
+        If (!$WSACompare -or ($WSACompare -lt $VersionCompare) -or !$CWAArchitectureMatches) {
             DS_WriteLog "I" "Uninstall $Product" $LogFile
             Write-Host -ForegroundColor Green "Update available"
             # Citrix WSA Uninstallation
@@ -21892,7 +21256,7 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product $MS365AppsChannelClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $MS365AppsV"
-        If ($MS365AppsV -lt $Version) {
+        If (!$MS365AppsV -or ([version]$MS365AppsV -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             # Download Apps 365 install files
             if ($Download365 -eq 0) {
@@ -21900,13 +21264,7 @@ If ($Install -eq "1") {
                     Write-Host "Starting download of $Product install files"
                     $DApps365 = "/download install.xml"
                     if ($WhatIf -eq '0') {
-                        Push-Location "$PSScriptRoot\$Product\$MS365AppsChannelClear"
-                        Start-Process `
-                            ".\setup.exe" `
-                            -ArgumentList $DApps365 `
-                            -Wait `
-                            -NoNewWindow
-                        Pop-Location
+                        Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DApps365 -WorkingDirectory "$PSScriptRoot\$Product\$MS365AppsChannelClear"
                     }
                     Write-Host -ForegroundColor Green "Download finished."
                 }
@@ -21914,6 +21272,17 @@ If ($Install -eq "1") {
             else {
                 Write-Host "Office files already downloaded by repository update."
             }
+            if ($WhatIf -eq '0') {
+            $OfficePayload = Get-OfficePayloadInfo -DataPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data"
+            $Version = $OfficePayload.Version
+            Remove-PendingDownloadVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt"
+            Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -Version $Version -DownloadedFile $OfficePayload.File
+            Set-Content -LiteralPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\EvergreenVersion.txt" -Value $MS365AppsD.Version -Encoding UTF8 -ErrorAction Stop
+            }
+            else {
+                Write-Host -ForegroundColor Cyan "WhatIf is enabled; Office payload validation and version-file updates are skipped."
+            }
+            If (!$MS365AppsV -or ([version]$MS365AppsV -lt [version]$Version)) {
             # MS365Apps Uninstallation
             $Options = @(
                 "/configure remove.xml"
@@ -21922,9 +21291,8 @@ If ($Install -eq "1") {
             DS_WriteLog "I" "Uninstall Microsoft Office or Microsoft 365 Apps" $LogFile
             Try {
                 If ($WhatIf -eq '0') {
-                    set-location $PSScriptRoot\$Product\$MS365AppsChannelClear
-                    Start-Process -FilePath ".\$MS365AppsInstaller" -ArgumentList $Options -NoNewWindow -wait
-                    set-location $PSScriptRoot
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\remove.xml" | Out-Null
+                    Invoke-OfficeProcess -FilePath ".\$MS365AppsInstaller" -ArgumentList $Options -WorkingDirectory "$PSScriptRoot\$Product\$MS365AppsChannelClear"
                 }
                 Write-Host -ForegroundColor Green "Uninstall Microsoft Office or Microsoft 365 Apps finished!"
                 DS_WriteLog "I" "Uninstallation Microsoft Office or Microsoft 365 Apps finished!" $LogFile
@@ -21940,13 +21308,11 @@ If ($Install -eq "1") {
                 DS_WriteLog "I" "Install $Product" $LogFile
                 Write-Host "Starting install of $Product version $Version"
                 If ($WhatIf -eq '0') {
-                    set-location $PSScriptRoot\$Product\$MS365AppsChannelClear
-                    Start-Process -FilePath ".\$MS365AppsInstaller" -ArgumentList $Options -NoNewWindow -wait
-                    set-location $PSScriptRoot
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\install.xml" | Out-Null
+                    Invoke-OfficeProcess -FilePath ".\$MS365AppsInstaller" -ArgumentList $Options -WorkingDirectory "$PSScriptRoot\$Product\$MS365AppsChannelClear"
                     If ($CleanUpStartMenu) {
                         If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Microsoft Office Tools") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Microsoft Office Tools" -Recurse -Force}
                         If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Access.lnk") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Access.lnk" -Force}
-                        If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Excel.lnk") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Excel.lnk" -Force}
                         If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\OneNote.lnk") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\OneNote.lnk" -Force}
                         If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Outlook.lnk") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\Outlook.lnk" -Force}
                         If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\PowerPoint.lnk") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\PowerPoint.lnk" -Force}
@@ -21962,6 +21328,11 @@ If ($Install -eq "1") {
             } Catch {
                 Write-Host -ForegroundColor Red "Error installing $Product (Error: $($Error[0]))"
                 DS_WriteLog "E" "Error installing $Product (Error: $($Error[0]))" $LogFile
+            }
+            }
+            Else {
+                Write-Host -ForegroundColor Cyan "The downloaded Office CDN build ($Version) is not newer than the installed build ($MS365AppsV). Skipping uninstall and reinstall."
+                DS_WriteLog "I" "Skipped Office reinstall: downloaded CDN build $Version is not newer than installed $MS365AppsV." $LogFile
             }
             DS_WriteLog "-" "" $LogFile
             Write-Output ""
@@ -22212,23 +21583,9 @@ If ($Install -eq "1") {
             }
         }
         $Version = $NewVersion1
-        If ($MSEdgeChannelClear -eq "Stable") {
-            $Edge = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft Edge"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            If (!$Edge) {
-                $Edge = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft Edge"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            }
-        }
-        If ($MSEdgeChannelClear -eq "Dev") {
-            $Edge = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft Edge Dev"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            If (!$Edge) {
-                $Edge = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft Edge Dev"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            }
-        }
-        If ($MSEdgeChannelClear -eq "Beta") {
-            $Edge = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft Edge Beta"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            If (!$Edge) {
-                $Edge = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft Edge Beta"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            }
+        $Edge = Get-MicrosoftEdgeInstalledVersion -Channel $MSEdgeChannelClear
+        If (-not $Edge) {
+            Write-Verbose "Microsoft Edge $MSEdgeChannelClear is not installed; NeverRed will proceed with the selected installer version."
         }
         If ($Edge) {
             $CurrentEdgeSplit1 = $Edge.split(".")
@@ -22549,12 +21906,24 @@ If ($Install -eq "1") {
         # Check, if a new version is available
         $VersionPath = "$PSScriptRoot\$Product\$MSFSLogixChannelClear\Version_" + "$MSFSLogixChannelClear" + ".txt"
         $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
-        If (!($Version)) {
+        If (!($Version) -and $MSFSLogixD.Version -match '^\d+\.\d+\.\d+\.\d+$') {
             $Version = $MSFSLogixD.Version
         }
-        $MSFSLogixV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft FSLogix Apps"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
+        If (!($Version) -or $Version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "No valid four-part FSLogix package version is recorded. Run Download first so Install Only cannot use a stale or ambiguous package version."
+        }
+        $MSFSLogixV = (Get-ItemProperty -Path "HKLM:\SOFTWARE\FSLogix\Apps" -Name InstallVersion -ErrorAction SilentlyContinue).InstallVersion
         If (!$MSFSLogixV) {
-            $MSFSLogixV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft FSLogix Apps"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
+            $MSFSLogixV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -eq "Microsoft FSLogix Apps"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
+        }
+        If (!$MSFSLogixV) {
+            $MSFSLogixV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -eq "Microsoft FSLogix Apps"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
+        }
+        $MSFSLogixTargetVersion = [version]$Version
+        $MSFSLogixCurrentVersion = $null
+        if ($MSFSLogixV) {
+            try { $MSFSLogixCurrentVersion = [version]([string]$MSFSLogixV) }
+            catch { Write-Host -ForegroundColor Yellow "Could not parse installed FSLogix version '$MSFSLogixV' from registry; treating FSLogix as not installed for comparison." }
         }
         If (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft FSLogix Apps"}) {
             $UninstallFSL = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Microsoft FSLogix Apps"}).UninstallString.replace("/uninstall","")
@@ -22567,7 +21936,7 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $MSFSLogixV"
-        If ($MSFSLogixV -lt $Version) {
+        If (!$MSFSLogixCurrentVersion -or $MSFSLogixCurrentVersion -lt $MSFSLogixTargetVersion) {
             Write-Host -ForegroundColor Green "Update available"
             # FSLogix Uninstall
             If ($MSFSLogixV) {
@@ -22775,13 +22144,9 @@ If ($Install -eq "1") {
                     )
 
                     If ($WhatIf -eq '0') {
-                        Push-Location "$PSScriptRoot\$Product"
 
-                        Start-Process `
-                            -FilePath ".\setup.exe" `
-                            -ArgumentList $DOffice `
-                            -Wait `
-                            -NoNewWindow
+                        Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\install.xml" | Out-Null
+                    Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DOffice -WorkingDirectory "$PSScriptRoot\$Product"
 
                         Pop-Location
                     }
@@ -22820,11 +22185,9 @@ If ($Install -eq "1") {
                 If ($WhatIf -eq '0') {
                     Set-Location "$PSScriptRoot\$Product"
 
-                    Start-Process `
-                        -FilePath ".\setup.exe" `
-                        -ArgumentList $Options `
-                        -NoNewWindow `
-                        -Wait
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\install.xml" | Out-Null
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\remove.xml" | Out-Null
+                    Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $Options -WorkingDirectory "$PSScriptRoot\$Product"
 
                     Set-Location $PSScriptRoot
                 }
@@ -22849,11 +22212,9 @@ If ($Install -eq "1") {
                 If ($WhatIf -eq '0') {
                     Set-Location "$PSScriptRoot\$Product"
 
-                    Start-Process `
-                        -FilePath ".\setup.exe" `
-                        -ArgumentList $Options `
-                        -NoNewWindow `
-                        -Wait
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\install.xml" | Out-Null
+                    Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\remove.xml" | Out-Null
+                    Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $Options -WorkingDirectory "$PSScriptRoot\$Product"
 
                     Set-Location $PSScriptRoot
                 }
@@ -23904,16 +23265,30 @@ If ($Install -eq "1") {
                             } else {
                                 If ($OS -Like "*Windows Server 2022*") {
                                     Write-Host "Windows Server 2022 detected. Uninstallation with teamsbootstrapper.exe"
-                                    Start-Process -FilePath "$PSScriptRoot\$Product\teamsbootstrapper.exe" -ArgumentList "-x"
-                                    Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "*MSTeams*" } | Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction SilentlyContinue
-                                    Start-Sleep 20
+                                    Start-Process -FilePath "$PSScriptRoot\$Product\teamsbootstrapper.exe" -ArgumentList "-x" -Wait -NoNewWindow
+                                    $TeamsProvisionedPackages = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "*MSTeams*" })
+                                    If ($TeamsProvisionedPackages.Count -gt 0) {
+                                        Try {
+                                            $TeamsProvisionedPackages | Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction Stop | Out-Null
+                                        } Catch {
+                                            Write-Host -ForegroundColor Yellow "Could not remove remaining provisioned Microsoft Teams package: $($Error[0])"
+                                            DS_WriteLog "W" "Could not remove remaining provisioned Microsoft Teams package: $($Error[0])" $LogFile
+                                        }
+                                    }
                                 }
                                 If ($OS -Like "*Windows Server 2025*") {
                                     Write-Host "Windows Server 2025 detected. Uninstallation with teamsbootstrapper.exe"
-                                    Start-Process -FilePath "$PSScriptRoot\$Product\teamsbootstrapper.exe" -ArgumentList "-x"
-                                    Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "*MSTeams*" } | Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction SilentlyContinue
+                                    Start-Process -FilePath "$PSScriptRoot\$Product\teamsbootstrapper.exe" -ArgumentList "-x" -Wait -NoNewWindow
+                                    $TeamsProvisionedPackages = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "*MSTeams*" })
+                                    If ($TeamsProvisionedPackages.Count -gt 0) {
+                                        Try {
+                                            $TeamsProvisionedPackages | Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction Stop | Out-Null
+                                        } Catch {
+                                            Write-Host -ForegroundColor Yellow "Could not remove remaining provisioned Microsoft Teams package: $($Error[0])"
+                                            DS_WriteLog "W" "Could not remove remaining provisioned Microsoft Teams package: $($Error[0])" $LogFile
+                                        }
+                                    }
 
-                                    Start-Sleep 20
                                 }
                                 If ($OS -Like "*Windows 10*") {
                                     Write-Host "Windows 10 detected. Uninstall Teams 2 manually."
@@ -23921,9 +23296,16 @@ If ($Install -eq "1") {
                                 }
                                 If ($OS -Like "*Windows 11*") {
                                     Write-Host "Windows 11 detected. Uninstallation with teamsbootstrapper.exe"
-                                    Start-Process -FilePath "$PSScriptRoot\$Product\teamsbootstrapper.exe" -ArgumentList "-x"
-                                    Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "*MSTeams*" } | Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction SilentlyContinue
-                                    Start-Sleep 20
+                                    Start-Process -FilePath "$PSScriptRoot\$Product\teamsbootstrapper.exe" -ArgumentList "-x" -Wait -NoNewWindow
+                                    $TeamsProvisionedPackages = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -like "*MSTeams*" })
+                                    If ($TeamsProvisionedPackages.Count -gt 0) {
+                                        Try {
+                                            $TeamsProvisionedPackages | Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction Stop | Out-Null
+                                        } Catch {
+                                            Write-Host -ForegroundColor Yellow "Could not remove remaining provisioned Microsoft Teams package: $($Error[0])"
+                                            DS_WriteLog "W" "Could not remove remaining provisioned Microsoft Teams package: $($Error[0])" $LogFile
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -23996,53 +23378,14 @@ If ($Install -eq "1") {
                     New-ItemProperty -Path HKLM:\Software\Policies\Microsoft\Windows\Appx -Name AllowDevelopmentWithoutDevLicense -Value 1 -PropertyType DWORD -Force | Out-Null
                     New-ItemProperty -Path HKLM:\Software\Policies\Microsoft\Windows\Appx -Name BlockNonAdminUserInstall -Value 0 -PropertyType DWORD -Force | Out-Null
                     If ($WhatIf -eq '0') {
-                        If ($OS -Like "*Windows Server 2016*") {
-                            Write-Host -ForegroundColor Red "Windows Server 2016 detected. No installation possible!"
-                        } 
-                        If ($OS -Like "*Windows Server 2019*") {
-                            Write-Host "Windows Server 2019 detected. Installation without teamsbootstrapper.exe"
-                            Start-Process -wait -NoNewWindow -FilePath DISM.exe -Args "/Online /Add-ProvisionedAppxPackage /PackagePath:""$PSScriptRoot\$Product\$TeamsNewInstaller"" /SkipLicense"
-                            Add-AppxPackage -MainPackage "MSTeams_8wekyb3d8bbwe" -RegisterByFamilyName
-                            Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                        } else {
-                            If ($OS -Like "*Windows Server 2022*") {
-                                Write-Host "Windows Server 2022 detected. Installation with teamsbootstrapper.exe"
-                                $Teams_bootstraper_exe = "$PSScriptRoot\$Product\teamsbootstrapper.exe"
-                                $New_Teams_MSIX = "$PSScriptRoot\$Product\$TeamsNewInstaller"
-                                & $Teams_bootstraper_exe -p -o $New_Teams_MSIX *> $null
-                                Add-AppxPackage -MainPackage "MSTeams_8wekyb3d8bbwe" -RegisterByFamilyName
-                                Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                                #Add-AppxPackage -Path "$PSScriptRoot\$Product\$TeamsNewInstaller"
-                            }
-                            If ($OS -Like "*Windows Server 2025*") {
-                                Write-Host "Windows Server 2025 detected. Installation with teamsbootstrapper.exe"
-                                $Teams_bootstraper_exe = "$PSScriptRoot\$Product\teamsbootstrapper.exe"
-                                $New_Teams_MSIX = "$PSScriptRoot\$Product\$TeamsNewInstaller"
-                                & $Teams_bootstraper_exe -p -o $New_Teams_MSIX *> $null
-                                Add-AppxPackage -MainPackage "MSTeams_8wekyb3d8bbwe" -RegisterByFamilyName
-                                Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                                #Add-AppxPackage -Path "$PSScriptRoot\$Product\$TeamsNewInstaller"
-                            }
-                            If ($OS -Like "*Windows 10*") {
-                                Write-Host "Windows 10 detected. Installation without teamsbootstrapper.exe"
-                                Start-Process -wait -NoNewWindow -FilePath DISM.exe -Args "/Online /Add-ProvisionedAppxPackage /PackagePath:""$PSScriptRoot\$Product\$TeamsNewInstaller"" /SkipLicense"
-                                Add-AppxPackage -MainPackage "MSTeams_8wekyb3d8bbwe" -RegisterByFamilyName
-                                Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                            }
-                            If ($OS -Like "*Windows 11*") {
-                                Write-Host "Windows 11 detected. Installation with teamsbootstrapper.exe"
-                                $Teams_bootstraper_exe = "$PSScriptRoot\$Product\teamsbootstrapper.exe"
-                                $New_Teams_MSIX = "$PSScriptRoot\$Product\$TeamsNewInstaller"
-                                & $Teams_bootstraper_exe -p -o $New_Teams_MSIX *> $null
-                                Add-AppxPackage -MainPackage "MSTeams_8wekyb3d8bbwe" -RegisterByFamilyName
-                                Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                                #Add-AppxPackage -Path "$PSScriptRoot\$Product\$TeamsNewInstaller"
-                            }
-                            
-                            #& "'$PSScriptRoot\$Product\teamsbootstrapper.exe' -p -o '$PSScriptRoot\$Product\$TeamsNewInstaller'"
-                            #Add-AppProvisionedPackage -online -packagepath "$PSScriptRoot\$Product\$TeamsNewInstaller" -skiplicense | Out-Null
-                            #Start-Sleep 5
-                        }
+                        If ($OS -Like "*Windows Server 2016*") { throw "Windows Server 2016 does not support this Microsoft Teams 2 installation path." }
+                        $Teams_bootstraper_exe = "$PSScriptRoot\$Product\teamsbootstrapper.exe"
+                        $New_Teams_MSIX = "$PSScriptRoot\$Product\$TeamsNewInstaller"
+                        If ($OS -Like "*Windows Server 2019*") { Write-Host "Windows Server 2019 detected. Installation with DISM" }
+                        ElseIf ($OS -Like "*Windows 10*") { Write-Host "Windows 10 detected. Installation with DISM" }
+                        Else { Write-Host "$OS detected. Installation with teamsbootstrapper.exe" }
+                        Install-TeamsAppx -OperatingSystem $OS -PackagePath $New_Teams_MSIX -BootstrapperPath $Teams_bootstraper_exe -ExpectedVersion $Version
+                        Write-Host -ForegroundColor Green "Install of the new version $Version finished and verified!"
                     }
                     Get-Content $TeamsLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
                     Remove-Item $TeamsLog -ErrorAction SilentlyContinue
@@ -24063,28 +23406,43 @@ If ($Install -eq "1") {
                 New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer" -Name DisableAppInstallsOnFirstLogon -PropertyType DWORD -Value 0 -Force | Out-Null
                 #New-Item -ItemType File -Path "$env:USERPROFILE\AppData\Roaming\Microsoft\Teams\settings.json"
                 Write-Host "Install $Product Add-In for Outlook"
-                & $Teams_bootstraper_exe --installTMA > $null
-                If ($MSTeamsNewArchitectureClear -eq "x86"){
-                    msiexec.exe /i "$((Get-ChildItem -Path 'C:\Program Files\WindowsApps' -Filter 'MSTeams*' | sort-object LastWriteTime -Descending | Select-Object -First 1).FullName)\MicrosoftTeamsMeetingAddinInstallerx86.msi" Reboot=ReallySuppress ALLUSERS=1 TARGETDIR="C:\Windows\Microsoft\TeamsMeetingAddin" /qn
-                } Elseif ($MSTeamsNewArchitectureClear -eq "x64"){
-                    msiexec.exe /i "$((Get-ChildItem -Path 'C:\Program Files\WindowsApps' -Filter 'MSTeams*' | sort-object LastWriteTime -Descending | Select-Object -First 1).FullName)\MicrosoftTeamsMeetingAddinInstaller.msi" Reboot=ReallySuppress ALLUSERS=1 TARGETDIR="C:\Windows\Microsoft\TeamsMeetingAddin" /qn
+                Try {
+                    $Teams_bootstraper_exe = "$PSScriptRoot\$Product\teamsbootstrapper.exe"
+                    if (Test-Path -LiteralPath $Teams_bootstraper_exe -PathType Leaf) {
+                        & $Teams_bootstraper_exe --installTMA *> $null
+                        $tmaBootstrapperExitCode = $LASTEXITCODE
+                        if ($tmaBootstrapperExitCode -ne 0) {
+                            Write-Host -ForegroundColor Yellow "Teams Meeting Add-in bootstrapper returned exit code $tmaBootstrapperExitCode; continuing with the bundled MSI."
+                        }
+                    }
+                    $TeamsPackageFolder = Get-ChildItem -LiteralPath 'C:\Program Files\WindowsApps' -Directory -Filter 'MSTeams*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                    $TeamsAddinMsiName = if ($MSTeamsNewArchitectureClear -eq 'x86') { 'MicrosoftTeamsMeetingAddinInstallerx86.msi' } else { 'MicrosoftTeamsMeetingAddinInstaller.msi' }
+                    $TeamsAddinMsi = if ($TeamsPackageFolder) { Join-Path $TeamsPackageFolder.FullName $TeamsAddinMsiName }
+                    if (-not $TeamsAddinMsi -or -not (Test-Path -LiteralPath $TeamsAddinMsi -PathType Leaf)) { throw "Bundled Teams Meeting Add-in MSI '$TeamsAddinMsiName' was not found in the installed Teams package." }
+                    $TeamsAddinTarget = 'C:\Windows\Microsoft\TeamsMeetingAddin'
+                    $TeamsAddinInstall = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i',"`"$TeamsAddinMsi`"",'Reboot=ReallySuppress','ALLUSERS=1',"TARGETDIR=`"$TeamsAddinTarget`"",'/qn') -Wait -PassThru -NoNewWindow -ErrorAction Stop
+                    if ($TeamsAddinInstall.ExitCode -notin @(0,3010,1638,1641)) { throw "Teams Meeting Add-in MSI failed with exit code $($TeamsAddinInstall.ExitCode)." }
+                    $appX64DLL = Get-ChildItem -LiteralPath (Join-Path $TeamsAddinTarget 'x64') -Filter 'Microsoft.Teams.AddinLoader.dll' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+                    $appX86DLL = Get-ChildItem -LiteralPath (Join-Path $TeamsAddinTarget 'x86') -Filter 'Microsoft.Teams.AddinLoader.dll' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+                    if (-not (Test-Path -LiteralPath $TeamsAddinTarget -PathType Container) -or (-not $appX64DLL -and -not $appX86DLL)) { throw "Teams Meeting Add-in MSI exited successfully, but the add-in files are missing from $TeamsAddinTarget." }
+                    if ($WhatIf -eq '0') {
+                        foreach ($dll in @($appX64DLL,$appX86DLL) | Where-Object { $_ }) {
+                            $regsvr = if ($dll -like '*\x64\*') { "$env:WinDir\System32\regsvr32.exe" } else { "$env:WinDir\SysWOW64\regsvr32.exe" }
+                            $registration = Start-Process -FilePath $regsvr -ArgumentList @('/s','/n','/i:user',"`"$dll`"") -Wait -PassThru -ErrorAction Stop
+                            if ($registration.ExitCode -ne 0) { Write-Host -ForegroundColor Yellow "Add-in DLL registration returned exit code $($registration.ExitCode): $dll" }
+                        }
+                        if (-not (Test-Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\')) { New-Item -Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\' -Force | Out-Null }
+                        New-Item -Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins' -Name 'TeamsAddin.FastConnect' -Force -ErrorAction Stop | Out-Null
+                        New-ItemProperty -Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\TeamsAddin.FastConnect' -Type DWord -Name LoadBehavior -Value 3 -Force -ErrorAction Stop | Out-Null
+                        New-ItemProperty -Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\TeamsAddin.FastConnect' -Type String -Name Description -Value 'Microsoft Teams Meeting Add-in for Microsoft Office' -Force -ErrorAction Stop | Out-Null
+                        New-ItemProperty -Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\TeamsAddin.FastConnect' -Type String -Name FriendlyName -Value 'Microsoft Teams Meeting Add-in for Microsoft Office' -Force -ErrorAction Stop | Out-Null
+                    }
+                    Write-Host -ForegroundColor Green "Install $Product Add-In for Outlook finished and verified!"
+                    DS_WriteLog 'I' 'Microsoft Teams Meeting Add-in installed and verified.' $LogFile
+                } Catch {
+                    Write-Host -ForegroundColor Red "Error installing $Product Add-In for Outlook (Error: $($_.Exception.Message))"
+                    DS_WriteLog 'E' "Error installing $Product Add-In for Outlook (Error: $($_.Exception.Message))" $LogFile
                 }
-                Write-Host -ForegroundColor Green "Install $Product Add-In for Outlook finished!"
-                                Write-Host "Register $Product Add-In for Outlook"
-                If ($WhatIf -eq '0') {
-                    $appX64DLL = (Get-ChildItem -Path "C:\Windows\Microsoft\TeamsMeetingAddin\x64" -Include "Microsoft.Teams.AddinLoader.dll" -Recurse).FullName
-                    $appX86DLL = (Get-ChildItem -Path "C:\Windows\Microsoft\TeamsMeetingAddin\x86" -Include "Microsoft.Teams.AddinLoader.dll" -Recurse).FullName
-                    Start-Process -FilePath "$env:WinDir\SysWOW64\regsvr32.exe" -ArgumentList "/s /n /i:user `"$appX64DLL`"" -ErrorAction SilentlyContinue
-                    Start-Process -FilePath "$env:WinDir\SysWOW64\regsvr32.exe" -ArgumentList "/s /n /i:user `"$appX86DLL`"" -ErrorAction SilentlyContinue
-                    # Add Registry Keys for loading the Add-in
-                    If (!(Test-Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\')) {New-Item -Path "HKLM:\Software\Microsoft\Office\Outlook\Addins\" | Out-Null}
-                    New-Item -Path "HKLM:\Software\Microsoft\Office\Outlook\Addins" -Name "TeamsAddin.FastConnect" -Force -ErrorAction Ignore | Out-Null
-                    New-ItemProperty -Path "HKLM:\Software\Microsoft\Office\Outlook\Addins\TeamsAddin.FastConnect" -Type "DWord" -Name "LoadBehavior" -Value 3 -force | Out-Null
-                    New-ItemProperty -Path "HKLM:\Software\Microsoft\Office\Outlook\Addins\TeamsAddin.FastConnect" -Type "String" -Name "Description" -Value "Microsoft Teams Meeting Add-in for Microsoft Office" -force | Out-Null
-                    New-ItemProperty -Path "HKLM:\Software\Microsoft\Office\Outlook\Addins\TeamsAddin.FastConnect" -Type "String" -Name "FriendlyName" -Value "Microsoft Teams Meeting Add-in for Microsoft Office" -force | Out-Null
-                    If (!(Test-Path 'HKLM:\Software\Microsoft\Office\Outlook\Addins\')) {New-Item -Path "HKLM:\Software\Microsoft\Office\Outlook\Addins\" | Out-Null}
-                }
-                Write-Host -ForegroundColor Green "Register $Product Add-In for Outlook finished!"
                 <#If (!(Get-ScheduledTask -TaskName "Teams Meeting AddIn for Microsoft Outlook" -ErrorAction SilentlyContinue)) {
                     Write-Host "Implement scheduled task to create settings.json file in the User Profile"
                     $UsersSID = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-545")
@@ -26319,6 +25677,9 @@ If ($Install -eq "1") {
                 If (!($Version)) {
                     $Version = $TreeSizeFreeD.Version
                 }
+                if (-not $Version) {
+                    throw "No TreeSize Free version is available from the download cache or Evergreen."
+                }
                 $VersionC = ([regex]::Matches($Version, "\." )).count
                 If ($VersionC -ne 2){
                     $Version = $Version.Insert(3,'.')
@@ -26330,20 +25691,35 @@ If ($Install -eq "1") {
                 Write-Host -ForegroundColor Magenta "Install $Product"
                 Write-Host "Download Version: $Version"
                 Write-Host "Current Version:  $TreeSizeV"
-                If ($TreeSizeV -lt $Version) {
+                $TreeSizeIsServer = (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1
+                $TreeSizeFreeServerBlocked = $false
+                try {
+                    $TreeSizeParsedVersion = [version]$Version
+                    if ($TreeSizeIsServer -and $TreeSizeParsedVersion -gt [version]'4.7.2') { $TreeSizeFreeServerBlocked = $true }
+                }
+                catch { throw "Could not parse TreeSize Free version '$Version'." }
+                If ($TreeSizeFreeServerBlocked) {
+                    Write-Host -ForegroundColor Yellow "Skip TreeSize Free ${Version}: releases newer than 4.7.2 are not supported on Windows Server."
+                    DS_WriteLog "W" "Skip TreeSize Free $Version on Windows Server; the Free edition is not supported above 4.7.2." $LogFile
+                    Write-Output ""
+                }
+                ElseIf ($TreeSizeV -lt $Version) {
                     DS_WriteLog "I" "Install $Product" $LogFile
                     Write-Host -ForegroundColor Green "Update available"
                     Try {
                         Write-Host "Starting install of $Product version $Version"
                         If ($WhatIf -eq '0') {
-                            Start-Process "$PSScriptRoot\$Product\TreeSize_Free.exe" -ArgumentList /VerySilent -NoNewWindow
+                            $TreeSizeInstallProcess = Start-Process -FilePath "$PSScriptRoot\$Product\TreeSize_Free.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS' -NoNewWindow -Wait -PassThru
+                            if ($TreeSizeInstallProcess.ExitCode -notin @(0, 3010)) {
+                                throw "TreeSize Free setup exited with code $($TreeSizeInstallProcess.ExitCode)."
+                            }
+                            if ($TreeSizeInstallProcess.ExitCode -eq 3010) {
+                                Write-Host -ForegroundColor Yellow "TreeSize Free reports that a restart is required to complete installation."
+                                DS_WriteLog "W" "TreeSize Free installation completed with exit code 3010; a restart is required." $LogFile
+                            }
                         }
-                        $p = Get-Process TreeSize_Free -ErrorAction SilentlyContinue
-                        If ($p) {
-                            $p.WaitForExit()
-                            Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                            DS_WriteLog "I" "Installation $Product finished!" $LogFile
-                        }
+                        Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
+                        DS_WriteLog "I" "Installation $Product finished!" $LogFile
                         If ($WhatIf -eq '0') {
                             If ($CleanUpStartMenu) {
                                 If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\TreeSize*") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\TreeSize*" -Recurse -Force}
@@ -27065,7 +26441,8 @@ If ($WindowsUpdate -eq 1) {
         Write-Output ""
     }
 }
-$LASTEXITCODE = "0"
+$LASTEXITCODE = if ($script:NeverRedErrorCount -gt 0) { 1 } else { 0 }
 Set-Location $PSScriptRoot
 Stop-Transcript | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "NeverRed finished with $script:NeverRedErrorCount logged error(s)." -ForegroundColor Red }
 exit $LASTEXITCODE
