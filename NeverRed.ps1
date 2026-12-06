@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.23
+  Version:          2.11.24
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-06        Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
+  2026-12-06        Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Version 2.11.16: Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
   2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
@@ -4778,30 +4778,37 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.23"
+$eVersion = "2.11.24"
 $WebVersion = ""
-$RemoteCommitSha = ""
+$RemoteCommitSha = "master"
 $RemoteBlobSha = ""
+$UpdateCheckSucceeded = $false
 [bool]$NewerVersion = $false
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$RemoteCheckPath = Join-Path $env:TEMP "NeverRed_Remote_$PID.ps1"
 try {
-    $headers = @{ "User-Agent" = "NeverRed-Updater"; "Accept" = "application/vnd.github+json" }
-    $commitResponse = Microsoft.PowerShell.Utility\Invoke-RestMethod -Uri "https://api.github.com/repos/Deyda/NeverRed/commits?path=NeverRed.ps1&per_page=1" -Headers $headers -TimeoutSec 30 -ErrorAction Stop
-    $RemoteCommitSha = [string]$commitResponse[0].sha
-    if ($RemoteCommitSha -notmatch "^[a-fA-F0-9]{40}$") { throw "GitHub returned an invalid commit SHA." }
-    $treeResponse = Microsoft.PowerShell.Utility\Invoke-RestMethod -Uri "https://api.github.com/repos/Deyda/NeverRed/git/trees/$RemoteCommitSha?recursive=1" -Headers $headers -TimeoutSec 30 -ErrorAction Stop
-    $scriptBlob = $treeResponse.tree | Where-Object { $_.path -eq "NeverRed.ps1" } | Select-Object -First 1
-    $RemoteBlobSha = [string]$scriptBlob.sha
-    if ($RemoteBlobSha -notmatch "^[a-fA-F0-9]{40}$") { throw "GitHub did not return a valid script blob SHA." }
-    $WebResponseVersion = Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Deyda/NeverRed/$RemoteCommitSha/NeverRed.ps1" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
-    $versionLine = ($WebResponseVersion.Content -split "[`r`n]") | Select-String "Version:" | Select-Object -First 1
-    if ($versionLine) { $WebVersion = ($versionLine.Line -split ":",2)[1].Trim() }
+    Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Deyda/NeverRed/master/NeverRed.ps1" -OutFile $RemoteCheckPath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+    if (-not (Test-Path -LiteralPath $RemoteCheckPath -PathType Leaf)) { throw "GitHub did not provide NeverRed.ps1." }
+    $versionLine = Get-Content -LiteralPath $RemoteCheckPath | Select-String -Pattern '^\s*Version:\s*\d+(\.\d+){2,3}\s*$' | Select-Object -First 1
+    if (-not $versionLine -or $versionLine.Line -notmatch 'Version:\s*(\d+(\.\d+){2,3})') { throw "Could not read the NeverRed version from the GitHub script." }
+    $WebVersion = $Matches[1]
+    $remoteBytes = [System.IO.File]::ReadAllBytes($RemoteCheckPath)
+    $blobHeader = [System.Text.Encoding]::ASCII.GetBytes("blob $($remoteBytes.Length)`0")
+    $blobPayload = New-Object byte[] ($blobHeader.Length + $remoteBytes.Length)
+    [Array]::Copy($blobHeader,0,$blobPayload,0,$blobHeader.Length)
+    [Array]::Copy($remoteBytes,0,$blobPayload,$blobHeader.Length,$remoteBytes.Length)
+    $sha1 = [System.Security.Cryptography.SHA1]::Create()
+    try { $RemoteBlobSha = ([BitConverter]::ToString($sha1.ComputeHash($blobPayload))).Replace('-','').ToLowerInvariant() } finally { $sha1.Dispose() }
+    if ($RemoteBlobSha -notmatch '^[a-f0-9]{40}$') { throw "Could not calculate the GitHub script fingerprint." }
+    $UpdateCheckSucceeded = $true
+    if ([version]$WebVersion -gt [version]$eVersion) { $NewerVersion = $true }
 }
-catch { Write-Verbose "NeverRed update check failed: $($_.Exception.Message)" }
-If ($WebVersion -gt $eVersion) {
-    $NewerVersion = $true
+catch {
+    Write-Host "NeverRed update check failed; the current version could not be verified: $($_.Exception.Message)" -ForegroundColor Yellow
 }
-
+finally {
+    if (Test-Path -LiteralPath $RemoteCheckPath) { Remove-Item -LiteralPath $RemoteCheckPath -Force -ErrorAction SilentlyContinue }
+}
 # Do you run the script as admin?
 # ========================================================================================================================================
 $myWindowsID=[System.Security.Principal.WindowsIdentity]::GetCurrent()
@@ -4930,7 +4937,7 @@ If (!($NoUpdate)) {
     
     If ($NewerVersion -eq $false) {
         # No new version available
-        Write-Host -Foregroundcolor Green "OK, NeverRed is newest version!"
+        If ($UpdateCheckSucceeded) { Write-Host -Foregroundcolor Green "OK, NeverRed is newest version!" } else { Write-Host -ForegroundColor Yellow "NeverRed version status is unknown because the GitHub check failed." }
         Write-Output ""
 
         # Change old LastSetting.txt files to the new format (AddScript)
@@ -5006,8 +5013,9 @@ If (!($NoUpdate)) {
             'Write-Host "Downloading new NeverRed version..."'
             ''
             'Try {'
-            '    if ($CommitSha -notmatch "^[a-fA-F0-9]{40}$" -or $ExpectedBlobSha -notmatch "^[a-fA-F0-9]{40}$") { Throw "NeverRed update metadata is invalid." }'
-            '    Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Deyda/NeverRed/$CommitSha/NeverRed.ps1" -OutFile $NeverRedNew -UseBasicParsing -ErrorAction Stop'
+            '    if (($CommitSha -ne "master" -and $CommitSha -notmatch "^[a-fA-F0-9]{40}$") -or $ExpectedBlobSha -notmatch "^[a-fA-F0-9]{40}$") { Throw "NeverRed update metadata is invalid." }'
+            '    $UpdateUri = if ($CommitSha -eq "master") { "https://raw.githubusercontent.com/Deyda/NeverRed/master/NeverRed.ps1" } else { "https://raw.githubusercontent.com/Deyda/NeverRed/$CommitSha/NeverRed.ps1" }', 
+            '    Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri $UpdateUri -OutFile $NeverRedNew -UseBasicParsing -ErrorAction Stop'
             '}'
             'Catch {'
             '    Write-Host ""'
