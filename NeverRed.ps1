@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.24
+  Version:          2.11.25
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-06        Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Version 2.11.16: Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
+  2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Version 2.11.16: Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
   2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
@@ -4778,7 +4778,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.24"
+$eVersion = "2.11.25"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -11372,6 +11372,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host "Download Version:  $Version"
         Write-Host "Current Version:   $CurrentVersion"
         If ($CurrentVersion -lt $Version) {
+
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15736,7 +15737,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host -ForegroundColor Magenta "Download $Product $MSTeamsNewArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ($CurrentVersion -and ([version]$CurrentVersion -gt [version]$Version)) {
+            Write-Host -ForegroundColor Cyan "Cached package version $CurrentVersion is newer than the available manifest version $Version; keeping the cached package."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15773,7 +15778,14 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     If ($MSVisualCPlusPlusRuntime) {
         $Product = "Microsoft Visual C++ Runtime"
         $PackageName = "VS-Setup" + "14" + "_$MSVisualCPlusPlusRuntimeArchitectureClear"
-        $MSVisualCPlusPlusRuntimeD = Get-VcList | Where-Object { $_.Architecture -eq "$MSVisualCPlusPlusRuntimeArchitectureClear" -and $_.Release -eq "14"}
+        $VcRedistWarnings = @()
+        $VcRedistApps = Get-VcList -WarningAction SilentlyContinue -WarningVariable VcRedistWarnings
+        foreach ($VcRedistWarning in $VcRedistWarnings) {
+            $VcRedistWarningMessage = if ($VcRedistWarning -is [System.Management.Automation.WarningRecord]) { $VcRedistWarning.Message } else { [string]$VcRedistWarning }
+            $KnownVcRedistManifestFallback = ($VcRedistWarningMessage -match '(?is)unable to use the remote manifest, using the bundled manifest') -and ($VcRedistWarningMessage -match '(?is)(no parameter.{0,100}Method|kein parameter gefunden.{0,100}Method)')
+            if (-not $KnownVcRedistManifestFallback) { Write-Warning $VcRedistWarningMessage }
+        }
+        $MSVisualCPlusPlusRuntimeD = $VcRedistApps | Where-Object { $_.Architecture -eq "$MSVisualCPlusPlusRuntimeArchitectureClear" -and $_.Release -eq "14"}
         $Version = $MSVisualCPlusPlusRuntimeD.Version
         $URL = $MSVisualCPlusPlusRuntimeD.uri
         Add-Content -Path "$FWFile" -Value "$URL"
