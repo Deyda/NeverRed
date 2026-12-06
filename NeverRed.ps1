@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.20
+  Version:          2.11.23
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-06        Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
+  2026-12-06        Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
   2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
@@ -685,12 +685,34 @@ Function Get-OfficePayloadInfo {
     } | Sort-Object -Property Version -Descending
     $latestPayload = $payloadDirectories | Select-Object -First 1
     if (-not $latestPayload) { throw "No Office CDN version directory was found under $DataPath" }
-    $payloadFile = Get-ChildItem -LiteralPath $latestPayload.Directory.FullName -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 } | Select-Object -First 1
-    if (-not $payloadFile) { throw "The Office CDN version directory is empty: $($latestPayload.Directory.FullName)" }
-    [PSCustomObject]@{ Version = $latestPayload.Directory.Name; File = $payloadFile.FullName }
+    $payloadFiles = @(Get-ChildItem -LiteralPath $latestPayload.Directory.FullName -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+    if ($payloadFiles.Count -eq 0) { throw "The Office CDN version directory contains no non-empty files: $($latestPayload.Directory.FullName)" }
+    $payloadSize = ($payloadFiles | Measure-Object -Property Length -Sum).Sum
+    [PSCustomObject]@{ Version = $latestPayload.Directory.Name; File = $payloadFiles[0].FullName; FileCount = $payloadFiles.Count; TotalBytes = [long]$payloadSize }
 }
 
 
+Function Get-Microsoft365AppsInstalledVersion {
+    $configuration = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
+    if ($configuration -and [string]$configuration.ProductReleaseIds -match 'O365') {
+        foreach ($candidate in @($configuration.VersionToReport,$configuration.ClientVersionToReport)) {
+            if ([string]$candidate -match '^\d+(\.\d+){2,3}$') { return [string]$candidate }
+        }
+    }
+
+    $uninstallPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    $versions = foreach ($uninstallPath in $uninstallPaths) {
+        Get-ItemProperty -Path $uninstallPath -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like '*Microsoft 365*' -and $_.DisplayVersion -match '^\d+(\.\d+){2,3}$' } |
+            ForEach-Object { [string]$_.DisplayVersion }
+    }
+    $validVersions = @($versions | ForEach-Object { try { [version]$_ } catch { } } | Sort-Object -Descending)
+    if ($validVersions.Count -gt 0) { return $validVersions[0].ToString() }
+    return $null
+}
 Function Invoke-OfficeProcess {
     Param (
         [Parameter(Mandatory=$true)][string]$FilePath,
@@ -712,12 +734,20 @@ Function Invoke-OfficeProcess {
     }
 
     $officeProcess = Start-Process -FilePath $resolvedFilePath -ArgumentList $ArgumentList -WorkingDirectory $resolvedWorkingDirectory -NoNewWindow -PassThru -ErrorAction Stop
-    # Wait only for setup.exe. Start-Process -Wait also follows Office surrogate child processes on some builds.
+    # Wait only for setup.exe. Start-Process -Wait can also wait for Office surrogate child processes.
     $officeProcess.WaitForExit()
-    if ($officeProcess.ExitCode -ne 0) {
-        throw "Office Deployment Tool failed with exit code $($officeProcess.ExitCode)."
+    $officeProcess.Refresh()
+    if (-not $officeProcess.HasExited) {
+        throw "Office Deployment Tool did not exit: $resolvedFilePath"
     }
-    return $officeProcess
+    try { $officeExitCode = $officeProcess.ExitCode }
+    catch { throw "Could not read the Office Deployment Tool exit code: $($_.Exception.Message)" }
+    if ($null -eq $officeExitCode) {
+        throw "Office Deployment Tool exited, but its exit code could not be read: $resolvedFilePath"
+    }
+    if ($officeExitCode -ne 0) {
+        throw "Office Deployment Tool failed with exit code $officeExitCode."
+    }
 }
 
 
@@ -4748,7 +4778,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.20"
+$eVersion = "2.11.23"
 $WebVersion = ""
 $RemoteCommitSha = ""
 $RemoteBlobSha = ""
@@ -13961,8 +13991,8 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         $EvergreenVersion = [string]$Version
         $EvergreenVersionPath = "$PSScriptRoot\$Product\$MS365AppsChannelClear\EvergreenVersion.txt"
         $LastEvergreenVersion = Get-Content -Path $EvergreenVersionPath -ErrorAction SilentlyContinue
-        $InstalledOfficeVersion = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -like "*Microsoft 365*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-        if (-not $InstalledOfficeVersion) { $InstalledOfficeVersion = (Get-ItemProperty HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -like "*Microsoft 365*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1 }
+        $InstalledOfficeVersion = Get-Microsoft365AppsInstalledVersion
+
         if ($LastEvergreenVersion -eq $EvergreenVersion -and $CurrentVersion -and $InstalledOfficeVersion) {
             try {
                 if ([version]$InstalledOfficeVersion -ge [version]$CurrentVersion) {
@@ -21377,10 +21407,8 @@ If ($Install -eq "1") {
         If (!($Version)) {
             $Version = $MS365AppsD.Version
         }
-        $MS365AppsV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Microsoft 365*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-        If (!$MS365AppsV) {
-            $MS365AppsV = (Get-ItemProperty HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Microsoft 365*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-        }
+        $MS365AppsV = Get-Microsoft365AppsInstalledVersion
+
         $MS365AppsInstaller = "setup.exe"
         Write-Host -ForegroundColor Magenta "Install $Product $MS365AppsChannelClear"
         Write-Host "Download Version: $Version"
@@ -21389,24 +21417,27 @@ If ($Install -eq "1") {
             Write-Host -ForegroundColor Green "Update available"
             # Download Apps 365 install files
             if ($Download365 -eq 0) {
-                if (!(Test-Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data\$Version")) {
-                    Write-Host "Starting download of $Product install files"
+                $OfficeBuildPath = "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data\$Version"
+                $OfficeBuildFiles = @(Get-ChildItem -LiteralPath $OfficeBuildPath -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+                if ($OfficeBuildFiles.Count -eq 0) {
+                    if (Test-Path -LiteralPath $OfficeBuildPath) { Remove-Item -LiteralPath $OfficeBuildPath -Recurse -Force -ErrorAction SilentlyContinue }
+                    Write-Host "Downloading Microsoft 365 Apps files for build $Version..."
                     $DApps365 = "/download install.xml"
                     if ($WhatIf -eq '0') {
                         Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DApps365 -WorkingDirectory "$PSScriptRoot\$Product\$MS365AppsChannelClear"
                     }
-                    Write-Host -ForegroundColor Green "Download finished."
                 }
             }
             else {
                 Write-Host "Office files already downloaded by repository update."
             }
             if ($WhatIf -eq '0') {
-            $OfficePayload = Get-OfficePayloadInfo -DataPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data"
-            $Version = $OfficePayload.Version
-            Remove-PendingDownloadVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt"
-            Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -Version $Version -DownloadedFile $OfficePayload.File
-            Set-Content -LiteralPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\EvergreenVersion.txt" -Value $MS365AppsD.Version -Encoding UTF8 -ErrorAction Stop
+                $OfficePayload = Get-OfficePayloadInfo -DataPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data"
+                $Version = $OfficePayload.Version
+                Remove-PendingDownloadVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt"
+                Set-DownloadedVersion -VersionPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\Version.txt" -Version $Version -DownloadedFile $OfficePayload.File
+                Set-Content -LiteralPath "$PSScriptRoot\$Product\$MS365AppsChannelClear\EvergreenVersion.txt" -Value $MS365AppsD.Version -Encoding UTF8 -ErrorAction Stop
+                Write-Host -ForegroundColor Green ("Office CDN payload ready: build {0}, {1} files, {2:N1} MB" -f $Version,$OfficePayload.FileCount,($OfficePayload.TotalBytes / 1MB))
             }
             else {
                 Write-Host -ForegroundColor Cyan "WhatIf is enabled; Office payload validation and version-file updates are skipped."
@@ -21418,6 +21449,7 @@ If ($Install -eq "1") {
             )
             Write-Host "Uninstall Microsoft Office or Microsoft 365 Apps"
             DS_WriteLog "I" "Uninstall Microsoft Office or Microsoft 365 Apps" $LogFile
+            $OfficeUninstallSucceeded = $true
             Try {
                 If ($WhatIf -eq '0') {
                     Test-OfficeConfigurationXml -Path "$PSScriptRoot\$Product\$MS365AppsChannelClear\remove.xml" | Out-Null
@@ -21426,9 +21458,20 @@ If ($Install -eq "1") {
                 Write-Host -ForegroundColor Green "Uninstall Microsoft Office or Microsoft 365 Apps finished!"
                 DS_WriteLog "I" "Uninstallation Microsoft Office or Microsoft 365 Apps finished!" $LogFile
             } Catch {
-                Write-Host -ForegroundColor Red "Error uninstalling Microsoft Office or Microsoft 365 Apps (Error: $($Error[0]))"
-                DS_WriteLog "E" "Error uninstalling Microsoft Office or Microsoft 365 Apps (Error: $($Error[0]))" $LogFile
+                $OfficeVersionAfterUninstall = Get-Microsoft365AppsInstalledVersion
+                if (-not $OfficeVersionAfterUninstall) {
+                    Write-Host -ForegroundColor Yellow "Office setup returned an unreadable status, but no Microsoft 365 Apps installation remains; continuing."
+                    DS_WriteLog "I" "Office uninstall post-check confirmed Microsoft 365 Apps is absent." $LogFile
+                } else {
+                    Write-Host -ForegroundColor Red "Error uninstalling Microsoft Office or Microsoft 365 Apps (Error: $($_.Exception.Message))"
+                    DS_WriteLog "E" "Error uninstalling Microsoft Office or Microsoft 365 Apps (Error: $($_.Exception.Message))" $LogFile
+                    $OfficeUninstallSucceeded = $false
+                }
             }
+            if (-not $OfficeUninstallSucceeded) {
+                Write-Host -ForegroundColor Yellow "Skipping Microsoft 365 Apps installation because the uninstall step failed."
+                DS_WriteLog "E" "Skipped Microsoft 365 Apps installation because uninstall failed." $LogFile
+            } else {
             # MS365Apps Installation
             $Options = @(
                 "/configure install.xml"
@@ -21455,8 +21498,19 @@ If ($Install -eq "1") {
                 Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
                 DS_WriteLog "I" "Installation $Product finished!" $LogFile
             } Catch {
-                Write-Host -ForegroundColor Red "Error installing $Product (Error: $($Error[0]))"
-                DS_WriteLog "E" "Error installing $Product (Error: $($Error[0]))" $LogFile
+                $OfficeVersionAfterInstall = Get-Microsoft365AppsInstalledVersion
+                $OfficeInstallVerified = $false
+                if ($OfficeVersionAfterInstall) {
+                    try { $OfficeInstallVerified = ([version]$OfficeVersionAfterInstall -ge [version]$Version) } catch { }
+                }
+                if ($OfficeInstallVerified) {
+                    Write-Host -ForegroundColor Yellow "Office setup returned an unreadable status, but Microsoft 365 Apps build $OfficeVersionAfterInstall is installed; treating the installation as successful."
+                    DS_WriteLog "I" "Microsoft 365 Apps post-check confirmed installed build $OfficeVersionAfterInstall." $LogFile
+                } else {
+                    Write-Host -ForegroundColor Red "Error installing $Product (Error: $($_.Exception.Message))"
+                    DS_WriteLog "E" "Error installing $Product (Error: $($_.Exception.Message))" $LogFile
+                }
+            }
             }
             }
             Else {
