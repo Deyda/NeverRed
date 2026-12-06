@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.17
+  Version:          2.11.20
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-06        Report completed Evergreen apps cache check/sync with local cache version / Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
+  2026-12-06        Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
   2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
@@ -698,7 +698,20 @@ Function Invoke-OfficeProcess {
         [Parameter(Mandatory=$true)][string]$WorkingDirectory
     )
 
-    $officeProcess = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru -ErrorAction Stop
+    $resolvedWorkingDirectory = [System.IO.Path]::GetFullPath($WorkingDirectory)
+    if (-not (Test-Path -LiteralPath $resolvedWorkingDirectory -PathType Container)) {
+        throw "Office Deployment Tool working directory not found: $resolvedWorkingDirectory"
+    }
+    if ([System.IO.Path]::IsPathRooted($FilePath)) {
+        $resolvedFilePath = [System.IO.Path]::GetFullPath($FilePath)
+    } else {
+        $resolvedFilePath = [System.IO.Path]::GetFullPath((Join-Path $resolvedWorkingDirectory $FilePath))
+    }
+    if (-not (Test-Path -LiteralPath $resolvedFilePath -PathType Leaf)) {
+        throw "Office Deployment Tool executable not found: $resolvedFilePath"
+    }
+
+    $officeProcess = Start-Process -FilePath $resolvedFilePath -ArgumentList $ArgumentList -WorkingDirectory $resolvedWorkingDirectory -NoNewWindow -PassThru -ErrorAction Stop
     # Wait only for setup.exe. Start-Process -Wait also follows Office surrogate child processes on some builds.
     $officeProcess.WaitForExit()
     if ($officeProcess.ExitCode -ne 0) {
@@ -4735,7 +4748,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.17"
+$eVersion = "2.11.20"
 $WebVersion = ""
 $RemoteCommitSha = ""
 $RemoteBlobSha = ""
@@ -6303,7 +6316,8 @@ $inputXML = @"
         $Form=[Windows.Markup.XamlReader]::Load( $reader )
     }
     Catch {
-        Write-Warning "Unable to parse XML, with error: $($Error[0])`n Ensure that there are NO SelectionChanged or TextChanged properties in your textboxes (PowerShell cannot process them)"
+        Write-Warning "Unable to parse XML, with error: $($Error[0])
+ Ensure that there are NO SelectionChanged or TextChanged properties in your textboxes (PowerShell cannot process them)"
         Throw
     }
 
@@ -14788,26 +14802,32 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             Write-Host "Starting download of $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
                 Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\$MSFSLogixChannelClear\" + ($Source))
-                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" $Source)
-                expand-archive -path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -destinationpath "$PSScriptRoot\$Product\$MSFSLogixChannelClear"
-                $FSLogixExtractedFolder = Get-ChildItem -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Directory | Where-Object { $_.Name -like "FSLogix_Apps_*" } | Select-Object -First 1
+                expand-archive -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -DestinationPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
+                $FSLogixExtractedFolder = Get-ChildItem -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Directory -Recurse -ErrorAction Stop | Where-Object { $_.Name -like "FSLogix_Apps_*" } | Select-Object -First 1
                 if (-not $FSLogixExtractedFolder) {
-                    throw "The downloaded FSLogix archive did not contain the expected FSLogix_Apps_* folder."
+                    throw "The downloaded FSLogix archive did not contain the expected FSLogix_Apps_* folder. Installer files were kept for troubleshooting."
                 }
                 $FolderPath = $FSLogixExtractedFolder.Name
-                Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -Force
-                Switch ($MSFSLogixArchitectureClear) {
-                    x86 {
-                        Move-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$FolderPath\Win32\Release\*" -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear"
-                        Move-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\Win32\Release\*" -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear"
-                    }
-                    x64 {
-                        Move-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$FolderPath\x64\Release\*" -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear"
-                        Move-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\x64\Release\*" -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear"
+                $FSLogixArchitectureFolder = if ($MSFSLogixArchitectureClear -eq 'x86') { 'Win32' } else { 'x64' }
+                $FSLogixReleaseFolder = Get-ChildItem -LiteralPath $FSLogixExtractedFolder.FullName -Directory -Recurse -ErrorAction Stop | Where-Object { $_.Name -eq 'Release' -and $_.Parent.Name -eq $FSLogixArchitectureFolder } | Select-Object -First 1
+                if (-not $FSLogixReleaseFolder) {
+                    throw "Could not find the FSLogix $FSLogixArchitectureFolder Release folder under '$($FSLogixExtractedFolder.FullName)'. Installer files were kept for troubleshooting."
+                }
+                $FSLogixExpectedInstallers = @('FSLogixAppsSetup.exe','FSLogixAppsRuleEditorSetup.exe')
+                foreach ($FSLogixExpectedInstaller in $FSLogixExpectedInstallers) {
+                    if (-not (Test-Path -LiteralPath (Join-Path $FSLogixReleaseFolder.FullName $FSLogixExpectedInstaller) -PathType Leaf)) {
+                        throw "Expected FSLogix installer '$FSLogixExpectedInstaller' is missing from '$($FSLogixReleaseFolder.FullName)'. Installer files were kept for troubleshooting."
                     }
                 }
-                Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$FolderPath\Win32" -Force -Recurse
-                Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\x64" -Force -Recurse
+                Get-ChildItem -LiteralPath $FSLogixReleaseFolder.FullName -File -ErrorAction Stop | Move-Item -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
+                foreach ($FSLogixExpectedInstaller in $FSLogixExpectedInstallers) {
+                    if (-not (Test-Path -LiteralPath (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" $FSLogixExpectedInstaller) -PathType Leaf)) {
+                        throw "FSLogix installer '$FSLogixExpectedInstaller' was not staged in '$PSScriptRoot\$Product\$MSFSLogixChannelClear'. The release archive was kept for troubleshooting."
+                    }
+                }
+                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'FSLogixAppsSetup.exe')
+                Remove-Item -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $FSLogixExtractedFolder.FullName -Force -Recurse -ErrorAction SilentlyContinue
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -22077,16 +22097,25 @@ If ($Install -eq "1") {
                 }
             }
             # FSLogix Install
+            $MSFSLogixInstallAttempted = $true
+            $MSFSLogixInstallSucceeded = $false
             Try {
                 Write-Host "Starting install of $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear version $Version"
                 DS_WriteLog "I" "Install $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear" $LogFile
                 If ($WhatIf -eq '0') {
-                    Start-Process "$PSScriptRoot\$Product\$MSFSLogixChannelClear\FSLogixAppsSetup.exe" -ArgumentList '/install /norestart /quiet' -NoNewWindow -Wait
+                    $FSLogixMainInstaller = Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'FSLogixAppsSetup.exe'
+                    if (-not (Test-Path -LiteralPath $FSLogixMainInstaller -PathType Leaf)) { throw "FSLogix installer is missing: $FSLogixMainInstaller. Payload preserved for troubleshooting." }
+                    $FSLogixMainProcess = Start-Process -FilePath $FSLogixMainInstaller -ArgumentList '/install /norestart /quiet' -NoNewWindow -Wait -PassThru -ErrorAction Stop
+                    if ($FSLogixMainProcess.ExitCode -notin @(0,1641,3010)) { throw "FSLogix Apps installer returned exit code $($FSLogixMainProcess.ExitCode)." }
                 }
                 Write-Host -ForegroundColor Green "Install $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear finished!"
                 Write-Host "Starting install of $Product Rule Editor $MSFSLogixChannelClear release $MSFSLogixArchitectureClear version $Version"
                 If ($WhatIf -eq '0') {
-                    Start-Process "$PSScriptRoot\$Product\$MSFSLogixChannelClear\FSLogixAppsRuleEditorSetup.exe" -ArgumentList '/install /norestart /quiet' -NoNewWindow -Wait
+                    $FSLogixRuleEditorInstaller = Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'FSLogixAppsRuleEditorSetup.exe'
+                    if (-not (Test-Path -LiteralPath $FSLogixRuleEditorInstaller -PathType Leaf)) { throw "FSLogix Rule Editor installer is missing: $FSLogixRuleEditorInstaller. Payload preserved for troubleshooting." }
+                    $FSLogixRuleEditorProcess = Start-Process -FilePath $FSLogixRuleEditorInstaller -ArgumentList '/install /norestart /quiet' -NoNewWindow -Wait -PassThru -ErrorAction Stop
+                    if ($FSLogixRuleEditorProcess.ExitCode -notin @(0,1641,3010)) { throw "FSLogix Rule Editor installer returned exit code $($FSLogixRuleEditorProcess.ExitCode)." }
+                    $MSFSLogixInstallSucceeded = $true
                 }
                 Write-Host -ForegroundColor Green "Install $Product Rule Editor $MSFSLogixChannelClear release $MSFSLogixArchitectureClear finished!"
                 Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
@@ -22095,8 +22124,9 @@ If ($Install -eq "1") {
                 Write-Host -ForegroundColor Red "Error installing $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear (Error: $($Error[0]))"
                 DS_WriteLog "E" "Error installing $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear (Error: $($Error[0]))" $LogFile
             }
-            Try {
-                Start-Sleep -s 20
+            if ($MSFSLogixInstallSucceeded) {
+                Try {
+                    Start-Sleep -s 20
                 # Application post deployment tasks (Thx to Kasper https://github.com/kaspersmjohansen)
                 Write-Host "Applying $Product post setup customizations"
                 Write-Host "Post setup customizations for $OS"
@@ -22188,6 +22218,9 @@ If ($Install -eq "1") {
                 Write-Host -ForegroundColor Red "Error installing $Product $MSFSLogixChannelClear $MSFSLogixArchitectureClear (Error: $($Error[0]))"
                 DS_WriteLog "E" "Error installing $Product $MSFSLogixChannelClear $MSFSLogixArchitectureClear (Error: $($Error[0]))" $LogFile
             }
+            } else {
+                Write-Host -ForegroundColor Yellow "Skipping FSLogix post setup customizations because the installers did not complete successfully."
+            }
         }
         # Stop, if no new version is available
         Else {
@@ -22195,10 +22228,13 @@ If ($Install -eq "1") {
             Write-Output ""
         }
         If ($CleanUp -eq '1') {
-            If ($WhatIf -eq '0') {
+            If ($WhatIf -eq '0' -and (-not $MSFSLogixInstallAttempted -or $MSFSLogixInstallSucceeded)) {
                 Remove-Item "$PSScriptRoot\$Product\*" -Recurse
+                Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
             }
-            Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
+            elseif ($WhatIf -eq '0') {
+                Write-Host -ForegroundColor Yellow "Keeping FSLogix installer files because installation failed; use them to troubleshoot the error."
+            }
             DS_WriteLog "-" "" $LogFile
             Write-Output ""
         }
