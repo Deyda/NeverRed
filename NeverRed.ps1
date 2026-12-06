@@ -8,285 +8,287 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.03
+  Version:          2.11.17
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2021-01-29        Initial Version
-  2021-01-30        Error solved: No installation without parameters / Add WinSCP Install
-  2021-01-31        Error solved: Installation Workspace App -> Wrong Variable / Error solved: Detection acute version 7-Zip -> Limitation of the results
-  2021-02-01        Add Gui Mode as Standard
-  2021-02-02        Add Install OpenJDK / Add Install VMware Tools / Add Install Oracle Java 8 / Add Install Adobe Reader DC
-  2021-02-03        Addition of verbose comments. Chrome and Edge customization regarding disabling services and scheduled tasks.
-  2021-02-04        Correction OracleJava8 detection / Add Environment Variable $env:evergreen for script path
-  2021-02-12        Add Download Citrix Hypervisor Tools, Greenshot, Firefox, Foxit Reader & Filezilla / Correction Citrix Workspace Download & Install Folder / Adding Citrix Receiver Cleanup Utility
-  2021-02-14        Change Adobe Acrobat DC Downloader
-  2021-02-15        Change MS Teams Downloader / Correction GUI Select All / Add Download MS Apps 365 & Office 2019 Install Files / Add Uninstall and Install MS Apps 365 & Office 2019
-  2021-02-18        Correction Code regarding location of scripts at MS365Apps and MSOffice2019. Removing Download Time Files.
-  2021-02-19        Implementation of new GUI / Add choice of architecture option in 7-Zip / Add choice of language option in Adobe Reader DC / Add choice of architecture option in Citrix Hypervisor Tools / Add choice of release option in Citrix Workspace App (Merge LTSR and CR script part)
-  2021-02-22        Add choice of architecture, language and channel (Latest and ESR) options in Mozilla Firefox / Add choice of language option in Foxit Reader / Add choice of architecture option in Google Chrome / Add choice of channel, architecture and language options in Microsoft 365 Apps / Add choice of architecture option in Microsoft Edge / Add choice of architecture and language options in Microsoft Office 2019 / Add choice of update ring option in Microsoft OneDrive
-  2021-02-23        Correction Microsoft Edge Download / Google Chrome Version File
-  2021-02-25        Set Mark Jump markers for better editing / Add choice of architecture and update ring options in Microsoft Teams / Add choice of architecture option in Notepad++ / Add choice of architecture option in openJDK / Add choice of architecture option in Oracle Java 8
-  2021-02-26        Add choice of version type option in TreeSize / Add choice of version type option in VLC-Player / Add choice of version type option in VMware Tools / Fix installed version detection for x86 / x64 for Microsoft Edge, Google Chrome, 7-Zip, Citrix Hypervisor Tools, Mozilla Firefox, Microsoft365, Microsoft Teams, Microsoft Edge, Notepad++, openJDK, Oracle Java 8, VLC Player and VMware Tols/ Correction Foxit Reader gui variable / Correction version.txt for Microsoft Teams, Notepad++, openJDK, Oracle Java 8, VLC Player and VMware Tools
-  2021-02-28        Implementation of LastSetting memory
-  2021-03-02        Add Microsoft Teams Citrix Api Hook / Correction En dash Error
-  2021-03-05        Adjustment regarding merge #122 (Get-AdobeAcrobatReader)
-  2021-03-10        Fix Citrix Workspace App File / Adding advanced logging for Microsoft Teams installation
-  2021-03-13        Adding advanced logging for BIS-F, Citrix Hypervisor Tools, Google Chrome, KeePass, Microsoft Edge, Mozilla Firefox, mRemoteNG, Open JDK and VLC Player installation / Adobe Reader Registry Filter Customization / New install parameter Foxit Reader
-  2021-03-14        New Install Parameter Adobe Reader DC, Mozilla Firefox and Oracle Java 8 / GUI new Logo Location
-  2021-03-15        New Install Parameter Microsoft Edge and Microsoft Teams / Post Setup Customization FSLogix, Microsoft Teams and Microsoft FSLogix
-  2021-03-16        Fix Silent Installation of Foxit Reader / Delete Public Desktop Icon of Microsoft Teams, VLC Player and Foxit Reader / Add IrfanView in GUI / Add IrfanView Install and Download / Add Microsoft Teams Developer Ring
-  2021-03-22        Add Comments / Add tag to find the places faster when new application is added / Change Install Logging function / Change Adobe Pro DC Download request
-  2021-03-23        Added the possibility to delete Microsoft Teams AutoStart in the GUI / Change Microsoft Edge service to manual
-  2021-03-24        Add Download Microsoft PowerShell, Microsoft .Net, RemoteDesktopManager, deviceTRUST and Zoom
-  2021-03-25        Add Download Slack and ShareX / Add new Software to GUI
-  2021-03-26        Add Pending Reboot Check / Add Install RemoteDesktopManager / Icon Delete Public Desktop for KeePass, mRemoteNG, WinSCP and VLC Player
-  2021-03-29        Correction Microsoft FSLogix registry entries / Correction Microsoft OneDrive Installer / Add Install Microsoft .Net Framework, ShareX, Slack and Microsoft PowerShell / Correction Zoom and deviceTRUST Download
-  2021-03-30        Add Install Zoom + Zoom Plugin for Citrix Receiver and deviceTRUST (Client, Host and Console)
-  2021-04-06        Change to new Evergreen Commands
-  2021-04-07        Change to faster download method
-  2021-04-08        Change color scheme of the messages in Download section / New central MSI Install Function
-  2021-04-09        Change color scheme of the messages in Install section
-  2021-04-11        Implement new MSI Install Function
-  2021-04-12        Correction eng dash
-  2021-04-13        Change encoding to UTF-8withBOM / Correction displayed Current Version Install Adobe Reader DC
-  2021-04-15        Add Microsoft Edge Dev and Beta Channel / Add Microsoft OneDrive ADM64
-  2021-04-16        Script cleanup using the PSScriptAnalyzer suggestions / Add new version check with auto download
-  2021-04-21        Customize Auto Update (TLS12 Error) / Teams AutoStart Kill registry query / Correction Teams Outlook Addin registration
-  2021-04-22        Little customize to the auto update (Error with IE first launch error)
-  2021-04-29        Correction Pending Reboot and AutoUpdate Script with List Parameter
-  2021-04-30        Add PuTTY Download Function / Add Paint.Net, GIMP, Microsoft PowerToys, Microsoft Visual Studio 2019, Microsoft Visual Studio Code, PuTTY & TeamViewer
-  2021-05-01        Adding the new parameter file to extend the parameter execution with a possibility of software selection. / Add auto update for parameter start (-list) with -file parameter / Add Machine Type Selection
-  2021-05-02        Add Microsoft Teams User Based Download and Install / Add Visual Studio Code Per User Installer / Connect the Selection Machine Type Physical to Microsoft Teams User Based, Slack Per User and Visual Studio Code Per User
-  2021-05-03        GUI Correction deviceTRUST / Add Zoom Full Client Install and Download / Connect the Selection Machine Type Physical to Zoom Full Client, OneDrive User Based and new install.xml file configuration for Microsoft365 Apps and Office 2019 without SharedComputerLicensing / Change download setting for Microsoft365 Apps and Office 2019 install files to Install section (Automated creation of the install.xml is still in the download area and can therefore be adjusted before downloading the install files) / Add Wireshark Download Function / Add Wireshark
-  2021-05-05        Add Microsoft Azure Data Studio / Add Save Button
-  2021-05-06        Add new LOG and NORESTART Parameter to deviceTRUST Client Install / Auto Create Shortcut on Desktop with ExecutioPolicy ByPass and Noexit Parameter
-  2021-05-07        Version formatting customized / Change Oracle Java Version format
-  2021-05-12        Implement new languages in Adobe Acrobat Reader DC / Debug No Putty PreRelease / Debug Oracle Java Version Output
-  2021-05-18        Implement new Version request for Teams Developer Version / Add new Teams Exploration Version / Add ImageGlass
-  2021-05-25        Correction Install GIMP version comparison / Correction OneDrive Machine Based Install / Correction M365 Install
-  2021-06-02        Add FSLogix Channel Selection / Move FSLogix ADMX Files to the ADMX folder in Evergreen
-  2021-06-11        Correction Notepad++ Download Version
-  2021-06-14        Add uberAgent / Correction Foxit Reader Download and Install
-  2021-07-02        Minor Update Correction Google Chrome & Microsoft365 Apps
-  2021-07-05        Add Cisco Webex Meetings, ControlUp Agent & Console, MS SQL Server Management, MS AVD Remote Desktop, MS Power BI Desktop, Sumatra PDF Reader and RDAnalyzer Download
-  2021-07-06        Wireshark download method changed from own to Evergreen / Add Cisco Webex Meetings, ControlUp Agent, MS SQL Server Management Studio Install
-  2021-07-07        Correction Notepad++ Version / Add MS AVD Remote Desktop Install / Add Nevergreen PowerShell module
-  2021-07-08        Add MS Power BI Desktop Install / Minor Update Correction Microsoft Teams
-  2021-07-17        Error Correction FSLogix Installer search, if no preview version is available / Fix Adobe Reader DC update task disable / Fix Microsoft Edge update registry key
-  2021-07-18        Activate Change User /Install in Virtual Machine Type Selection / Change Download Method for SumatraPDF
-  2021-07-22        Correction MS Edge Download and Install
-  2021-07-29        New Log for FW rules (Ray Davis) / Add MS Edge ADMX Download / Correction Citrix Workspace App Download
-  2021-07-30        Add MS Office / MS 365 Apps / OneDrive / BISF / Google Chrome / Mozilla Firefox ADMX Download
-  2021-08-03        Add Error Action to clean the output
-  2021-08-16        Correction Microsoft FSLogix Install and IrfanView Download / Correction FW Log
-  2021-08-17        Correction Sumatra PDF Download
-  2021-08-18        Correction ADMX Copy MS Edge, Google Chrome, Mozilla Firefox, MS OneDrive and BIS-F / Add ADMX Download Zoom
-  2021-08-19        Add ADMX Download Citrix Workspace App Current and LTSR / Add ADMX Download Adobe Acrobat Reader DC / Activate 64 Bit Download Acrobat Reader DC
-  2021-08-20        Add Citrix Files, Microsoft Azure CLI, Microsoft Sysinternals, Nmap, TechSmith Snagit, TechSmith Camtasia, LogMeIn GoToMeeting, Git for Windows and Cisco Webex Teams Download
-  2021-08-23        Changing the deviceTRUST download from own to Evergreen method / Delete Cisco Webex Meetings / Add WinMerge, PeaZip, Foxit PDF Editor and Microsoft Power BI Report Builder Download / Change Microsoft365 Apps Channels
-  2021-08-24        Add 1Password Download / Add 1Password, Citrix Files, Microsoft Azure CLI, Nmap, TechSmith Camtasia, TechSmith SnagIt and Cisco Webex Teams Install
-  2021-08-25        Change LogMeIn GoToMeeting to Xen and Local / Add LogMeIn GoToMeeting Xen and Local and Git for Windows Install
-  2021-08-26        Add Foxit PDF Editor, WinMerge, Microsoft Power BI Report Builder and PeaZip Install
-  2021-08-31        Correction Auto Update List File Parameter
-  2021-09-04        Correction Language Parameter M365 Apps
-  2021-09-14        Correction Install Parameter Adobe Acrobat Reader
-  2021-09-17        Add KeePass Language Function / Add KeePass Language Download and Install / Add IrfanView Language Download and 
-  2021-09-21        Add new GUI with second page / Add new variables from second page
-  2021-09-22        Change 7 Zip and Adobe Reader DC to new variables
-  2021-09-23        Change disable update task for Adobe Acrobat Reader DC, Pro and Google Chrome / Change Citrix Hypervisor, ControlUp Agent, Foxit PDF Editor, Foxit Reader, Git for Windows, Google Chrome, ImageGlass, IrfanView and deviceTRUST to new variables
-  2021-09-24        Change KeePass, Microsoft .Net Framework, Microsoft 365 Apps, Microsoft AVD Remote Desktop Microsoft FSLogix, Microsoft Office 2019 and Microsoft Edge to new variables
-  2021-09-25        Change Microsoft Power BI Desktop, Microsoft PowerShell Microsoft SQL Server Management Studio, Microsoft Visual Studio Code, Mozilla Firefox, Notepad ++, openJDK, OracleJava8 and Microsoft Teams to new variables / Add Microsoft Edge WebView2 Runtime
-  2021-09-27        Change PeaZip, PuTTY, Slack, VLC Player, VMware Tools, TechSmith SnagIt, WinMerge, Wireshark and Sumatra PDF to new variables / Add Microsoft Project and Microsoft Visio to install.xml creation / Correction Sumatra PDF Reader download link / Change Microsoft Teams download / Add CleanUp Function
-  2021-09-28        Add WhatIf Function to Download section / Add OpenFileDialog Function / Add Own Microsoft 365 Apps XML File
-  2021-09-29        Add WhatIf Function to Install section / Kill -List Hardcoded Function
-  2021-10-04        Add PDF Split & Merge Function / Add PDF Split & Merge Download
-  2021-10-05        Correction Copy custom XML / Add PDF Split & Merge Install / Add Autodesk DWG TrueView Function / Add MindView 7 Function / Add Autodesk DWG TrueView Download and Install / Add MindView 7 Download and Install
-  2021-10-06        Add Autodesk DWG TrueView, MindView 7 and PDF Split & Merge to GUI and LastSetting.txt
-  2021-10-07        Correction Techsmith Camtasia Version / Correction WhatIf Mode
-  2021-10-08        Change Machine Type to Installer Label
-  2021-10-14        Correction Visio / Project Typo / Fix Microsoft365 Apps Channels
-  2021-10-17        Correction Microsoft Teams Machine Based Download
-  2021-10-18        Add GUIfile Parameter / Add Mode and Global Information / Add Single Install Type Definition for LogMeInGoToMeeting, Microsoft 365 Apps, Microsoft Visual Studio Code, Microsoft Azure Data Studio, Microsoft OneDrive, Microsoft Teams and Microsoft Office
-  2021-10-19        Add Single Install Type Definition for Slack and Zoom / Add Microsoft Office 2021 LTSC / Change Microsoft Office and Microsoft 365 Apps ADMX Architecture / Add Open-Shell Menu Download and Install / Add pdfforge PDFCreator Download Function / Add pdfforge PDFCreator Download and Install / Add Total Commander Download Function / Add Total Commander Download and Install
-  2021-10-21        Add Repository Mode
-  2021-10-25        Add Start Menu Clean Up Mode
-  2021-10-26        Correction Slack and Total Commander installed version detection
-  2021-10-27        Correction Repository Mode Filezilla
-  2021-10-28        Correction Slack and Zoom Download
-  2021-10-29        Correction Oracle Java 8 Version / Change Paint.Net Downloader / Add Citrix Workspace App Web
-  2021-11-01        Add Custom XML File for Microsoft Office
-  2021-11-02        Add Microsoft Office Visio and Project / Add VCRedist PowerShell module / Add Microsoft Visual C++ Runtimes / Correction Google Chrome Version
-  2021-11-03        Add $LASTEXITCODE / Add Install Log Messages
-  2021-11-05        Add Acrobat DC ADMX Download / Add Oracle Java 8 Install Parameter
-  2021-11-09        Add Microsoft Visual C++ 2022 / Delete Microsoft Visual C++ 2010 and 2019 / Split Zoom and Zoom Citrix HDX Media Plugin / Change Zoom to Nevergreen with Architecture Selection
-  2021-11-11        Add Adobe Pro DC Install and Download
-  2021-11-12        Add NoPSModuleCheck and NoUpdate Parameter
-  2021-11-17        Add Mozilla Thunderbird download
-  2021-11-18        Add Mozilla Thunderbird ADMX download / GUI Changes
-  2021-11-21        Change Mozilla Firefox language selection to new method / Add language long name to Mozilla Firefox write-host
-  2021-11-22        Add fallback loop to FSLogix and Powershell download if Preview or LTS don't exist / Add Mozilla Thunderbird, PDF24 Creator, WinRAR and additional Architecture selection to the GUI
-  2021-11-23        Add Mozilla Thunderbird install / Add Adobe Pro DC Architecture selection / Add Google Chrome Channel selection / Split Google Chrome and Microsoft Edge installed version detection in the different channels / Add OpenJDK Package Release selection
-  2021-11-24        Add PDF24 Creator download function, Download and Install section / Add Microsoft Edge reghack for the installation message "Microsoft Edge works best with the latest Windows Updates."
-  2021-11-25        Add WinRAR download function, Download and Install section / Add Detail Architecture selection for Microsoft Azure Data Studio
-  2021-11-26        Minor changes on the output / Add ControlUp Remote DX download function, Download and Install section / Add Cisco Webex Teams VDI Plugin download function, Download and Install section
-  2021-12-02        Mozille Firefox Channel selection correction
-  2021-12-06        Change Microsoft Teams downlaoder to filter msi / Add Microsoft FSLogix Channel Stable (Preferred by Deyda)
-  2021-12-07        Change IrfanView download site / Additional filter parameter for Microsoft .Net Framework
-  2021-12-08        Add Global Language Arabic, Chinese, Croatian, Czech, Hebrew, Hungarian, Romanian, Slovak, Slovenian, Turkish and Ukrainian / Add new language to KeePass and WinRAR download function / Add new language to Adobe Reader DC, IrfanView, Microsoft 365 Apps, Microsoft Office, Firefox, Thunderbird, Microsoft SQL Server Management Studio, Foxit PDF Editor and KeePass
-  2021-12-10        Implement method to rewrite the language keys in the LastSetting.txt
-  2021-12-13        Add RegKey for new script user (no update of the language keys at update)
-  2021-12-16        Change language key update function
-  2021-12-20        Correction deviceTRUST Install
-  2021-12-27        New 7-Zip download function
-  2022-01-10        Correction Teams User Based Download
-  2022-01-12        Correction Microsoft PowerBI Desktop and Report Builder Version
-  2022-01-13        Add disable GoToMeeting Update Schedulded Task / Correction 7-Zip Installer Function
-  2022-02-03        Add new download function for Citrix WorkspaceApp Current Release (Web-Crawling) / Change download method to the new function
-  2022-02-04        Correction Zoom HDX Media Plugin install
-  2022-02-17        Rename Parameter -file to -ESfile / Change ImageGlass download
-  2022-03-10        Correct the OneDrive update option
-  2022-03-30        Correct the Google Chrome Version
-  2022-03-31        Kill language correction
-  2022-04-07        Correction Remode Desktop Manager Version
-  2022-04-18        Correct the Microsoft Edge / Edge WebView2 Version
-  2022-04-19        Change release from Microsoft Edge to Consumer (former Enterprise)
-  2022-05-17        Add new x64 download links for Adobe Reader DC / Add download and install option for x64 Teamviewer
-  2022-05-20        Change Regex for Remote Desktop Manager download / Add new option to download and install x64 and x86 Visual C++ Runtime at the same time
-  2022-05-25        Add new option to download and install x64 and x86 openJDK at the same time
-  2022-05-26        Correction auto restart after update with GUIFile Parameter
-  2022-05-31        Add new option to download and install x64 and x86 Oracle Java 8 at the same time
-  2022-06-01        Add Default Browser kill at Greenshot install
-  2022-06-08        Correction PowerToys Download / Create Zoom VDI download function and correct the assignment / Add Ditto download function
-  2022-06-10        Add Ditto install / Add Opera Browser download and install
-  2022-06-17        Correction Mozilla Firefox CurrentVersion detection
-  2022-06-20        Add XCA download and install
-  2022-06-21        Correction Teamviewer download version
-  2022-07-04        Correction msedge UviProcessExcludes reg entry / Add Ditto, Opera Browser and XCA to the GUI
-  2022-07-06        Correction Microsoft Edge Registry
-  2022-07-19        Renaming and correction auto update flow
-  2022-08-04        Auto use PowerShell 7 when it is installed / Implement Global Log / Correction Microsoft PowerShell download
-  2022-08-15        Add Microsoft PowerToys silent install parameter / Add new filter to PowerShell install detection
-  2022-08-17        Add MUI to Adobe Acrobat Reader DC
-  2022-08-23        Change Desktop detection
-  2022-08-30        Suppress warning message at Zoom download
-  2022-09-02        Change VMware Tools download methode / Add Chinese and Portuguese Language to Adobe Reader DC / Correction of x64 Adobe Reader DC download for several languages
-  2022-09-08        Change MS PowerToys install behaviour / Correction XCA download
-  2022-09-12        Error Action supress for Mozilla Firefox
-  2022-10-27        Add No NeverRed Desktop Icon Option / Edit ControlUp Remote DX download function to although download the Microsoft AVD/RDP and VMware Horizon client / Edit ControlUp Remote DX download and install to the new function
-  2022-10-28        Delete the Framework Path in the ControlUp Agent installer / Implemented the text fields for ControlUp Agent Auth Key, ControlUp Edge DX DevRegCode and Tenant Name / Make the text fields read and write in the folders of the programs / Delete Uber Agent / Change ControlUp Agent install with Auth Key
-  2022-10-31        Add download function for ControlUp Edge DX Agent Manager / Add download and install of ControlUp Edge DX Agent Manager
-  2022-11-03        Query adjusted so that only 1 result is returned for Mozilla Firefox
-  2022-11-19        Correction Citrix Workspace App CR download
-  2022-12-19        Correction 1Password install to not silent / Correction Autodesk DWG TrueView installer path / Correction BIS-F install version
-  2022-12-20        Correction Installer for Cisco Webex Teams and Cisco Webex Teams VDI Plugin
-  2022-12-21        Correction Cisco Webex Teams version
-  2022-12-23        Correction Citrix Workspace App version / Correction Citrix Workspace App Current Release downloader function / Correction MS .Net Framework version / Correction MS Sysinternals version / Correction MindView download and version / Correction Mozilla ThunderBird download
-  2022-12-24        Correction OpenJDK version
-  2022-12-26        Add Opera Browser Version / Correction Microsoft Teams User Based Install version / Correction PuTTY version / Correction Screenpresso version / Correction VMware Tools version / Correction XCA download / Correction Zoom download / Create Citrix Optimizer function
-  2022-12-27        Create SDelete function
-  2022-12-28        Correction KeePass Version
-  2023-01-02        Create DelProf2 function
-  2023-01-03        Create download section for BIS-F Additional Tools
-  2023-01-04        Correction ControlUp Agent Auth Key
-  2023-01-06        Correction BIS-F Current Version install / Implement copy of BIS-F Additional Tools
-  2023-01-16        Correction VMware Name / Correction download function for Citrix Optimizer and DelProf2 for PS5
-  2023-01-19        Correction ControlUp Agent download
-  2023-02-27        Correction ControlUp Agent download
-  2023-03-02        Add loop to recognize the ps version and use different subobjects in MS Visual C++ Download / Correction of the save methode of ControlUp Auth Key and ControlUp Edge DX Keys
-  2023-03-07        Correction Microsoft Teams Installer version / Correction Zoom VDI download
-  2023-03-27        Correction ImageGlass Download
-  2023-04-14        Correction Microsoft Teams Pre Preview Deyploment Download
-  2023-04-17        Correction Microsoft PowerToys Download / Correction version comparison for PDF24 Creator / Kill the Update Message from Microsoft PowerToys / Correction version comparison for Microsoft PowerShell / Correction Microsoft Teams UserBased Download / Correction version comparison for Microsoft Teams UserBased / Correction Filezilla Download
-  2023-05-19        Correction Microsoft Power BI Desktop version comparison
-  2023-05-23        Correction Filezilla download / Add Adopt Open JDK download and install / Add Adopt Open JDK Iced Tea Web download and install / Add Bloomberg Terminal download and install / Add Google Drive download and install / Add MS Teams AVD regsitry key option
-  2023-05-24        Add Jabra Direct download function / Add Jabra Direct download and install
-  2023-05-26        Add OpenWebStart download and install
-  2023-06-20        Correct Microsoft Teams Download options
-  2023-07-13        Correct Citrix Optimizer Download / Add cleanup for Foxit Reader / Add Windows Update PS Module
-  2023-09-21        Correct Google Chrome Download
-  2023-10-05        Correct MS FSLogix Download
-  2023-10-22        Correct MS Teams User Based Download
-  2023-11-12        Correct ControlUp Agent Version
-  2023-11-24        Correct ImageGlass Version / Correct Citrix Workspace App Version
-  2024-01-04        Add new Teams Version
-  2024-01-21        Add download function for Microsoft Teams 2
-  2024-01-22        Add install function Microsoft Teams 2
-  2024-02-05        Add new Microsoft Power BI Desktop download function
-  2024-02-08        Correct Citrix Optimizer Tool Version
-  2024-03-04        Correction FSLogix Installation path / Correction install.xml file for M365 Apps
-  2024-03-05        Correction Microsoft Teams Version 2
-  2024-03-06        Correction on Scheduled Task for Microsodft Teams 2
-  2024-03-14        Correction typo (thx Ray Davis)
-  2024-04-10        Correction Microsoft Teams Install
-  2024-04-23        Correction Microsoft Teams Install / Correction DLLs for Microsoft Teams 2
-  2024-04-28        Correction of the Micrsooft Teams 2 install flow
-  2024-05-03        Correction of Powershell Module Update
-  2024-05-11        Correction first run Teams 2 download (Thx to chezzer64) / Corretion Workspace App typo / Correction Workspace App Version and download url
-  2024-05-13        Correction MS OneDrive download
-  2024-05-23        Correction GoogleChrome Variables / Correction Citrix Workspace App download and install
-  2024-06-05        Correction Firefox Channel download / Correction Gimp download
-  2024-06-17        Correction download .Net Framework current / Correction Mozilla Firefox download and add Developer Channel / Correction Firefox Disable Auto Update / Correction Chrome Disable Auto Update
-  2024-07-08        Correction Teams 2 Installation / Customize initials output
-  2024-07-19        Correction Citrix Workspace App
-  2024-08-01        Correction Adobe Reader DC
-  2024-08-07        Extend Output for the PS Modules / Correction XCA Download / Correction Wireshark Download / Correction VMware Tools / Correction Adobe Reader DC
-  2024-08-12        Correction Microsoft Teams uninstall in Microsoft Teams 2 Installation routine
-  2024-08-14        Correction Microsoft Teams 2 PS7 Bug
-  2024-09-16        Correction Install Microsoft Teams 2 Meeting AddIn for x86 (Thx Markus :-*)
-  2024-10-18        Correction VLC Player download
-  2024-10-25        Correction Teams Meeting AddIn registration
-  2024-10-26        Correction of the correction ^^
-  2024-11-06        Reverse the Microsoft Teams AddIn Installation / Correction of the Microsoft Teams Meeting AddIn Loop
-  2024-11-09        Correction Uninstall Microsoft Teams 2
-  2024-11-20        Change EdgeWebView2 detection in Microsoft Teams 2 installation
-  2024-11-22        Change FileZilla DL to hardcoded address / Correction of teamsbootstrapper dl
-  2024-11-27        Correction Microsoft 365 Apps download and install
-  2025-01-10        Add new Teams 2 Reg Keys / Correct the DWG Download
-  2025-02-20        Correction Microsoft FSLogix missing Version in newest dl
-  2025-05-14        Correction Microsoft FSLogix dl / Correction Firefox (Thx to Eugenio)
-  2025-06-04        Correction 1Password Download and Install to msi package (Thx Bernhard)
-  2025-06-24        Correction Microsoft Edge download / Correction Citrix WSA download
-  2025-07-08        Correction IrfanView download
-  2025-07-11        Correction Microsoft Azure Data Studio download / Correction version of FSLogix download
-  2025-07-29        Correction Greenhsot install
-  2025-08-20        Correction MS Teams 2 install
-  2025-08-21        Add Windows Server 2025 to Teams 2 install / Correction GUI / Add Exclude of Outlook New in M365 Install
-  2025-09-01        Correct Teams 2 install and OpenJDK dl and install
-  2025-09-18        Read ControlUp Auth Key for PS7 / Correction ControlUp Remote DX download
-  2025-09-19        Greenshot disable auto update for machine based install / Correction Teams 2 uninstall
-  2025-09-22        Correction Teams 2 install
-  2025-09-23        Correction .Net install / Parameter für Citrix Workspace App
-  2025-09-30        Correction Powershell download / Correction Zoom VDI Client
-  2025-10-09        Add Greenshot Uninstall before Update / Correction Download MS Edge and Edge WebView2
-  2025-10-15        Update-EvgreenModule added
-  2025-11-21        Update Default Browser behavior with Greenshot install
-  2025-11-24        Correction Unicode topic
-  2025-12-12        Correction download link for Citrix Optimizer, Receiver Clean Up and Filezilla
-  2025-12-14        Correction MS Visual C++ Runtime
-  2026-01-12        Correction MS FSlogix download
-  2026-01-19        Correction MS FSlogix download again
-  2026-02-04        Correction DelProf2 & Bloomberg download
-  2026-02-11        Correction Citrix Workspace App Current download and ADMX
-  2026-02-26        Correction MS Fslogix Version download
-  2026-02-27        Correction MS Office / 365 Apps ADMX download / Correction 365 Apps xml usage
-  2026-04-29        Correction Foxit Reader download and install / Correction Firefox version for download and install
-  2026-05-19        Correction Adopt Open JDK download / install and add version 25
-  2026-05-26        Correction Ditto download / Correction Citrix Workspace App Current download
-  2026-05-27        Correction Microsoft SysInternals download / Correction ControlUp RemoteDX download & install / Correction IrfanView download
-  2026-06-08        Correction Filezilla download
-  2026-06-10        Add FileZilla and WinSCP Hash Value / Add Hash Check Function
-  2026-06-11        Correction Citrix Workspace App Current download
-  2026-07-01        Correction Citrix Receiver Cleanup and Citrix Optimizer download / TotalCommander Download (Thx to Lineg-it)
-  2026-07-02        Correction Adoptium Temurin Open JDK download and install
-  2026-09-01        Correction MS AVD Remote Desktop to MS Windows App
-  2026-09-03        Create MS Windows App Insider function
-  2026-09-07        Error Correction
-  2026-09-17        Correction Update Function
-  2026-10-06        Correction Update Evergreen Module Function
+  2026-12-06        Report completed Evergreen apps cache check/sync with local cache version / Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
+  2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
+  2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
   2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
-  2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection
+  2026-10-06        Correction Update Evergreen Module Function
+  2026-09-17        Correction Update Function
+  2026-09-07        Error Correction
+  2026-09-03        Create MS Windows App Insider function
+  2026-09-01        Correction MS AVD Remote Desktop to MS Windows App
+  2026-07-02        Correction Adoptium Temurin Open JDK download and install
+  2026-07-01        Correction Citrix Receiver Cleanup and Citrix Optimizer download / TotalCommander Download (Thx to Lineg-it)
+  2026-06-11        Correction Citrix Workspace App Current download
+  2026-06-10        Add FileZilla and WinSCP Hash Value / Add Hash Check Function
+  2026-06-08        Correction Filezilla download
+  2026-05-27        Correction Microsoft SysInternals download / Correction ControlUp RemoteDX download & install / Correction IrfanView download
+  2026-05-26        Correction Ditto download / Correction Citrix Workspace App Current download
+  2026-05-19        Correction Adopt Open JDK download / install and add version 25
+  2026-04-29        Correction Foxit Reader download and install / Correction Firefox version for download and install
+  2026-02-27        Correction MS Office / 365 Apps ADMX download / Correction 365 Apps xml usage
+  2026-02-26        Correction MS Fslogix Version download
+  2026-02-11        Correction Citrix Workspace App Current download and ADMX
+  2026-02-04        Correction DelProf2 & Bloomberg download
+  2026-01-19        Correction MS FSlogix download again
+  2026-01-12        Correction MS FSlogix download
+  2025-12-14        Correction MS Visual C++ Runtime
+  2025-12-12        Correction download link for Citrix Optimizer, Receiver Clean Up and Filezilla
+  2025-11-24        Correction Unicode topic
+  2025-11-21        Update Default Browser behavior with Greenshot install
+  2025-10-15        Update-EvgreenModule added
+  2025-10-09        Add Greenshot Uninstall before Update / Correction Download MS Edge and Edge WebView2
+  2025-09-30        Correction Powershell download / Correction Zoom VDI Client
+  2025-09-23        Correction .Net install / Parameter für Citrix Workspace App
+  2025-09-22        Correction Teams 2 install
+  2025-09-19        Greenshot disable auto update for machine based install / Correction Teams 2 uninstall
+  2025-09-18        Read ControlUp Auth Key for PS7 / Correction ControlUp Remote DX download
+  2025-09-01        Correct Teams 2 install and OpenJDK dl and install
+  2025-08-21        Add Windows Server 2025 to Teams 2 install / Correction GUI / Add Exclude of Outlook New in M365 Install
+  2025-08-20        Correction MS Teams 2 install
+  2025-07-29        Correction Greenhsot install
+  2025-07-11        Correction Microsoft Azure Data Studio download / Correction version of FSLogix download
+  2025-07-08        Correction IrfanView download
+  2025-06-24        Correction Microsoft Edge download / Correction Citrix WSA download
+  2025-06-04        Correction 1Password Download and Install to msi package (Thx Bernhard)
+  2025-05-14        Correction Microsoft FSLogix dl / Correction Firefox (Thx to Eugenio)
+  2025-02-20        Correction Microsoft FSLogix missing Version in newest dl
+  2025-01-10        Add new Teams 2 Reg Keys / Correct the DWG Download
+  2024-11-27        Correction Microsoft 365 Apps download and install
+  2024-11-22        Change FileZilla DL to hardcoded address / Correction of teamsbootstrapper dl
+  2024-11-20        Change EdgeWebView2 detection in Microsoft Teams 2 installation
+  2024-11-09        Correction Uninstall Microsoft Teams 2
+  2024-11-06        Reverse the Microsoft Teams AddIn Installation / Correction of the Microsoft Teams Meeting AddIn Loop
+  2024-10-26        Correction of the correction ^^
+  2024-10-25        Correction Teams Meeting AddIn registration
+  2024-10-18        Correction VLC Player download
+  2024-09-16        Correction Install Microsoft Teams 2 Meeting AddIn for x86 (Thx Markus :-*)
+  2024-08-14        Correction Microsoft Teams 2 PS7 Bug
+  2024-08-12        Correction Microsoft Teams uninstall in Microsoft Teams 2 Installation routine
+  2024-08-07        Extend Output for the PS Modules / Correction XCA Download / Correction Wireshark Download / Correction VMware Tools / Correction Adobe Reader DC
+  2024-08-01        Correction Adobe Reader DC
+  2024-07-19        Correction Citrix Workspace App
+  2024-07-08        Correction Teams 2 Installation / Customize initials output
+  2024-06-17        Correction download .Net Framework current / Correction Mozilla Firefox download and add Developer Channel / Correction Firefox Disable Auto Update / Correction Chrome Disable Auto Update
+  2024-06-05        Correction Firefox Channel download / Correction Gimp download
+  2024-05-23        Correction GoogleChrome Variables / Correction Citrix Workspace App download and install
+  2024-05-13        Correction MS OneDrive download
+  2024-05-11        Correction first run Teams 2 download (Thx to chezzer64) / Corretion Workspace App typo / Correction Workspace App Version and download url
+  2024-05-03        Correction of Powershell Module Update
+  2024-04-28        Correction of the Micrsooft Teams 2 install flow
+  2024-04-23        Correction Microsoft Teams Install / Correction DLLs for Microsoft Teams 2
+  2024-04-10        Correction Microsoft Teams Install
+  2024-03-14        Correction typo (thx Ray Davis)
+  2024-03-06        Correction on Scheduled Task for Microsodft Teams 2
+  2024-03-05        Correction Microsoft Teams Version 2
+  2024-03-04        Correction FSLogix Installation path / Correction install.xml file for M365 Apps
+  2024-02-08        Correct Citrix Optimizer Tool Version
+  2024-02-05        Add new Microsoft Power BI Desktop download function
+  2024-01-22        Add install function Microsoft Teams 2
+  2024-01-21        Add download function for Microsoft Teams 2
+  2024-01-04        Add new Teams Version
+  2023-11-24        Correct ImageGlass Version / Correct Citrix Workspace App Version
+  2023-11-12        Correct ControlUp Agent Version
+  2023-10-22        Correct MS Teams User Based Download
+  2023-10-05        Correct MS FSLogix Download
+  2023-09-21        Correct Google Chrome Download
+  2023-07-13        Correct Citrix Optimizer Download / Add cleanup for Foxit Reader / Add Windows Update PS Module
+  2023-06-20        Correct Microsoft Teams Download options
+  2023-05-26        Add OpenWebStart download and install
+  2023-05-24        Add Jabra Direct download function / Add Jabra Direct download and install
+  2023-05-23        Correction Filezilla download / Add Adopt Open JDK download and install / Add Adopt Open JDK Iced Tea Web download and install / Add Bloomberg Terminal download and install / Add Google Drive download and install / Add MS Teams AVD regsitry key option
+  2023-05-19        Correction Microsoft Power BI Desktop version comparison
+  2023-04-17        Correction Microsoft PowerToys Download / Correction version comparison for PDF24 Creator / Kill the Update Message from Microsoft PowerToys / Correction version comparison for Microsoft PowerShell / Correction Microsoft Teams UserBased Download / Correction version comparison for Microsoft Teams UserBased / Correction Filezilla Download
+  2023-04-14        Correction Microsoft Teams Pre Preview Deyploment Download
+  2023-03-27        Correction ImageGlass Download
+  2023-03-07        Correction Microsoft Teams Installer version / Correction Zoom VDI download
+  2023-03-02        Add loop to recognize the ps version and use different subobjects in MS Visual C++ Download / Correction of the save methode of ControlUp Auth Key and ControlUp Edge DX Keys
+  2023-02-27        Correction ControlUp Agent download
+  2023-01-19        Correction ControlUp Agent download
+  2023-01-16        Correction VMware Name / Correction download function for Citrix Optimizer and DelProf2 for PS5
+  2023-01-06        Correction BIS-F Current Version install / Implement copy of BIS-F Additional Tools
+  2023-01-04        Correction ControlUp Agent Auth Key
+  2023-01-03        Create download section for BIS-F Additional Tools
+  2023-01-02        Create DelProf2 function
+  2022-12-28        Correction KeePass Version
+  2022-12-27        Create SDelete function
+  2022-12-26        Add Opera Browser Version / Correction Microsoft Teams User Based Install version / Correction PuTTY version / Correction Screenpresso version / Correction VMware Tools version / Correction XCA download / Correction Zoom download / Create Citrix Optimizer function
+  2022-12-24        Correction OpenJDK version
+  2022-12-23        Correction Citrix Workspace App version / Correction Citrix Workspace App Current Release downloader function / Correction MS .Net Framework version / Correction MS Sysinternals version / Correction MindView download and version / Correction Mozilla ThunderBird download
+  2022-12-21        Correction Cisco Webex Teams version
+  2022-12-20        Correction Installer for Cisco Webex Teams and Cisco Webex Teams VDI Plugin
+  2022-12-19        Correction 1Password install to not silent / Correction Autodesk DWG TrueView installer path / Correction BIS-F install version
+  2022-11-19        Correction Citrix Workspace App CR download
+  2022-11-03        Query adjusted so that only 1 result is returned for Mozilla Firefox
+  2022-10-31        Add download function for ControlUp Edge DX Agent Manager / Add download and install of ControlUp Edge DX Agent Manager
+  2022-10-28        Delete the Framework Path in the ControlUp Agent installer / Implemented the text fields for ControlUp Agent Auth Key, ControlUp Edge DX DevRegCode and Tenant Name / Make the text fields read and write in the folders of the programs / Delete Uber Agent / Change ControlUp Agent install with Auth Key
+  2022-10-27        Add No NeverRed Desktop Icon Option / Edit ControlUp Remote DX download function to although download the Microsoft AVD/RDP and VMware Horizon client / Edit ControlUp Remote DX download and install to the new function
+  2022-09-12        Error Action supress for Mozilla Firefox
+  2022-09-08        Change MS PowerToys install behaviour / Correction XCA download
+  2022-09-02        Change VMware Tools download methode / Add Chinese and Portuguese Language to Adobe Reader DC / Correction of x64 Adobe Reader DC download for several languages
+  2022-08-30        Suppress warning message at Zoom download
+  2022-08-23        Change Desktop detection
+  2022-08-17        Add MUI to Adobe Acrobat Reader DC
+  2022-08-15        Add Microsoft PowerToys silent install parameter / Add new filter to PowerShell install detection
+  2022-08-04        Auto use PowerShell 7 when it is installed / Implement Global Log / Correction Microsoft PowerShell download
+  2022-07-19        Renaming and correction auto update flow
+  2022-07-06        Correction Microsoft Edge Registry
+  2022-07-04        Correction msedge UviProcessExcludes reg entry / Add Ditto, Opera Browser and XCA to the GUI
+  2022-06-21        Correction Teamviewer download version
+  2022-06-20        Add XCA download and install
+  2022-06-17        Correction Mozilla Firefox CurrentVersion detection
+  2022-06-10        Add Ditto install / Add Opera Browser download and install
+  2022-06-08        Correction PowerToys Download / Create Zoom VDI download function and correct the assignment / Add Ditto download function
+  2022-06-01        Add Default Browser kill at Greenshot install
+  2022-05-31        Add new option to download and install x64 and x86 Oracle Java 8 at the same time
+  2022-05-26        Correction auto restart after update with GUIFile Parameter
+  2022-05-25        Add new option to download and install x64 and x86 openJDK at the same time
+  2022-05-20        Change Regex for Remote Desktop Manager download / Add new option to download and install x64 and x86 Visual C++ Runtime at the same time
+  2022-05-17        Add new x64 download links for Adobe Reader DC / Add download and install option for x64 Teamviewer
+  2022-04-19        Change release from Microsoft Edge to Consumer (former Enterprise)
+  2022-04-18        Correct the Microsoft Edge / Edge WebView2 Version
+  2022-04-07        Correction Remode Desktop Manager Version
+  2022-03-31        Kill language correction
+  2022-03-30        Correct the Google Chrome Version
+  2022-03-10        Correct the OneDrive update option
+  2022-02-17        Rename Parameter -file to -ESfile / Change ImageGlass download
+  2022-02-04        Correction Zoom HDX Media Plugin install
+  2022-02-03        Add new download function for Citrix WorkspaceApp Current Release (Web-Crawling) / Change download method to the new function
+  2022-01-13        Add disable GoToMeeting Update Schedulded Task / Correction 7-Zip Installer Function
+  2022-01-12        Correction Microsoft PowerBI Desktop and Report Builder Version
+  2022-01-10        Correction Teams User Based Download
+  2021-12-27        New 7-Zip download function
+  2021-12-20        Correction deviceTRUST Install
+  2021-12-16        Change language key update function
+  2021-12-13        Add RegKey for new script user (no update of the language keys at update)
+  2021-12-10        Implement method to rewrite the language keys in the LastSetting.txt
+  2021-12-08        Add Global Language Arabic, Chinese, Croatian, Czech, Hebrew, Hungarian, Romanian, Slovak, Slovenian, Turkish and Ukrainian / Add new language to KeePass and WinRAR download function / Add new language to Adobe Reader DC, IrfanView, Microsoft 365 Apps, Microsoft Office, Firefox, Thunderbird, Microsoft SQL Server Management Studio, Foxit PDF Editor and KeePass
+  2021-12-07        Change IrfanView download site / Additional filter parameter for Microsoft .Net Framework
+  2021-12-06        Change Microsoft Teams downlaoder to filter msi / Add Microsoft FSLogix Channel Stable (Preferred by Deyda)
+  2021-12-02        Mozille Firefox Channel selection correction
+  2021-11-26        Minor changes on the output / Add ControlUp Remote DX download function, Download and Install section / Add Cisco Webex Teams VDI Plugin download function, Download and Install section
+  2021-11-25        Add WinRAR download function, Download and Install section / Add Detail Architecture selection for Microsoft Azure Data Studio
+  2021-11-24        Add PDF24 Creator download function, Download and Install section / Add Microsoft Edge reghack for the installation message "Microsoft Edge works best with the latest Windows Updates."
+  2021-11-23        Add Mozilla Thunderbird install / Add Adobe Pro DC Architecture selection / Add Google Chrome Channel selection / Split Google Chrome and Microsoft Edge installed version detection in the different channels / Add OpenJDK Package Release selection
+  2021-11-22        Add fallback loop to FSLogix and Powershell download if Preview or LTS don't exist / Add Mozilla Thunderbird, PDF24 Creator, WinRAR and additional Architecture selection to the GUI
+  2021-11-21        Change Mozilla Firefox language selection to new method / Add language long name to Mozilla Firefox write-host
+  2021-11-18        Add Mozilla Thunderbird ADMX download / GUI Changes
+  2021-11-17        Add Mozilla Thunderbird download
+  2021-11-12        Add NoPSModuleCheck and NoUpdate Parameter
+  2021-11-11        Add Adobe Pro DC Install and Download
+  2021-11-09        Add Microsoft Visual C++ 2022 / Delete Microsoft Visual C++ 2010 and 2019 / Split Zoom and Zoom Citrix HDX Media Plugin / Change Zoom to Nevergreen with Architecture Selection
+  2021-11-05        Add Acrobat DC ADMX Download / Add Oracle Java 8 Install Parameter
+  2021-11-03        Add $LASTEXITCODE / Add Install Log Messages
+  2021-11-02        Add Microsoft Office Visio and Project / Add VCRedist PowerShell module / Add Microsoft Visual C++ Runtimes / Correction Google Chrome Version
+  2021-11-01        Add Custom XML File for Microsoft Office
+  2021-10-29        Correction Oracle Java 8 Version / Change Paint.Net Downloader / Add Citrix Workspace App Web
+  2021-10-28        Correction Slack and Zoom Download
+  2021-10-27        Correction Repository Mode Filezilla
+  2021-10-26        Correction Slack and Total Commander installed version detection
+  2021-10-25        Add Start Menu Clean Up Mode
+  2021-10-21        Add Repository Mode
+  2021-10-19        Add Single Install Type Definition for Slack and Zoom / Add Microsoft Office 2021 LTSC / Change Microsoft Office and Microsoft 365 Apps ADMX Architecture / Add Open-Shell Menu Download and Install / Add pdfforge PDFCreator Download Function / Add pdfforge PDFCreator Download and Install / Add Total Commander Download Function / Add Total Commander Download and Install
+  2021-10-18        Add GUIfile Parameter / Add Mode and Global Information / Add Single Install Type Definition for LogMeInGoToMeeting, Microsoft 365 Apps, Microsoft Visual Studio Code, Microsoft Azure Data Studio, Microsoft OneDrive, Microsoft Teams and Microsoft Office
+  2021-10-17        Correction Microsoft Teams Machine Based Download
+  2021-10-14        Correction Visio / Project Typo / Fix Microsoft365 Apps Channels
+  2021-10-08        Change Machine Type to Installer Label
+  2021-10-07        Correction Techsmith Camtasia Version / Correction WhatIf Mode
+  2021-10-06        Add Autodesk DWG TrueView, MindView 7 and PDF Split & Merge to GUI and LastSetting.txt
+  2021-10-05        Correction Copy custom XML / Add PDF Split & Merge Install / Add Autodesk DWG TrueView Function / Add MindView 7 Function / Add Autodesk DWG TrueView Download and Install / Add MindView 7 Download and Install
+  2021-10-04        Add PDF Split & Merge Function / Add PDF Split & Merge Download
+  2021-09-29        Add WhatIf Function to Install section / Kill -List Hardcoded Function
+  2021-09-28        Add WhatIf Function to Download section / Add OpenFileDialog Function / Add Own Microsoft 365 Apps XML File
+  2021-09-27        Change PeaZip, PuTTY, Slack, VLC Player, VMware Tools, TechSmith SnagIt, WinMerge, Wireshark and Sumatra PDF to new variables / Add Microsoft Project and Microsoft Visio to install.xml creation / Correction Sumatra PDF Reader download link / Change Microsoft Teams download / Add CleanUp Function
+  2021-09-25        Change Microsoft Power BI Desktop, Microsoft PowerShell Microsoft SQL Server Management Studio, Microsoft Visual Studio Code, Mozilla Firefox, Notepad ++, openJDK, OracleJava8 and Microsoft Teams to new variables / Add Microsoft Edge WebView2 Runtime
+  2021-09-24        Change KeePass, Microsoft .Net Framework, Microsoft 365 Apps, Microsoft AVD Remote Desktop Microsoft FSLogix, Microsoft Office 2019 and Microsoft Edge to new variables
+  2021-09-23        Change disable update task for Adobe Acrobat Reader DC, Pro and Google Chrome / Change Citrix Hypervisor, ControlUp Agent, Foxit PDF Editor, Foxit Reader, Git for Windows, Google Chrome, ImageGlass, IrfanView and deviceTRUST to new variables
+  2021-09-22        Change 7 Zip and Adobe Reader DC to new variables
+  2021-09-21        Add new GUI with second page / Add new variables from second page
+  2021-09-17        Add KeePass Language Function / Add KeePass Language Download and Install / Add IrfanView Language Download and 
+  2021-09-14        Correction Install Parameter Adobe Acrobat Reader
+  2021-09-04        Correction Language Parameter M365 Apps
+  2021-08-31        Correction Auto Update List File Parameter
+  2021-08-26        Add Foxit PDF Editor, WinMerge, Microsoft Power BI Report Builder and PeaZip Install
+  2021-08-25        Change LogMeIn GoToMeeting to Xen and Local / Add LogMeIn GoToMeeting Xen and Local and Git for Windows Install
+  2021-08-24        Add 1Password Download / Add 1Password, Citrix Files, Microsoft Azure CLI, Nmap, TechSmith Camtasia, TechSmith SnagIt and Cisco Webex Teams Install
+  2021-08-23        Changing the deviceTRUST download from own to Evergreen method / Delete Cisco Webex Meetings / Add WinMerge, PeaZip, Foxit PDF Editor and Microsoft Power BI Report Builder Download / Change Microsoft365 Apps Channels
+  2021-08-20        Add Citrix Files, Microsoft Azure CLI, Microsoft Sysinternals, Nmap, TechSmith Snagit, TechSmith Camtasia, LogMeIn GoToMeeting, Git for Windows and Cisco Webex Teams Download
+  2021-08-19        Add ADMX Download Citrix Workspace App Current and LTSR / Add ADMX Download Adobe Acrobat Reader DC / Activate 64 Bit Download Acrobat Reader DC
+  2021-08-18        Correction ADMX Copy MS Edge, Google Chrome, Mozilla Firefox, MS OneDrive and BIS-F / Add ADMX Download Zoom
+  2021-08-17        Correction Sumatra PDF Download
+  2021-08-16        Correction Microsoft FSLogix Install and IrfanView Download / Correction FW Log
+  2021-08-03        Add Error Action to clean the output
+  2021-07-30        Add MS Office / MS 365 Apps / OneDrive / BISF / Google Chrome / Mozilla Firefox ADMX Download
+  2021-07-29        New Log for FW rules (Ray Davis) / Add MS Edge ADMX Download / Correction Citrix Workspace App Download
+  2021-07-22        Correction MS Edge Download and Install
+  2021-07-18        Activate Change User /Install in Virtual Machine Type Selection / Change Download Method for SumatraPDF
+  2021-07-17        Error Correction FSLogix Installer search, if no preview version is available / Fix Adobe Reader DC update task disable / Fix Microsoft Edge update registry key
+  2021-07-08        Add MS Power BI Desktop Install / Minor Update Correction Microsoft Teams
+  2021-07-07        Correction Notepad++ Version / Add MS AVD Remote Desktop Install / Add Nevergreen PowerShell module
+  2021-07-06        Wireshark download method changed from own to Evergreen / Add Cisco Webex Meetings, ControlUp Agent, MS SQL Server Management Studio Install
+  2021-07-05        Add Cisco Webex Meetings, ControlUp Agent & Console, MS SQL Server Management, MS AVD Remote Desktop, MS Power BI Desktop, Sumatra PDF Reader and RDAnalyzer Download
+  2021-07-02        Minor Update Correction Google Chrome & Microsoft365 Apps
+  2021-06-14        Add uberAgent / Correction Foxit Reader Download and Install
+  2021-06-11        Correction Notepad++ Download Version
+  2021-06-02        Add FSLogix Channel Selection / Move FSLogix ADMX Files to the ADMX folder in Evergreen
+  2021-05-25        Correction Install GIMP version comparison / Correction OneDrive Machine Based Install / Correction M365 Install
+  2021-05-18        Implement new Version request for Teams Developer Version / Add new Teams Exploration Version / Add ImageGlass
+  2021-05-12        Implement new languages in Adobe Acrobat Reader DC / Debug No Putty PreRelease / Debug Oracle Java Version Output
+  2021-05-07        Version formatting customized / Change Oracle Java Version format
+  2021-05-06        Add new LOG and NORESTART Parameter to deviceTRUST Client Install / Auto Create Shortcut on Desktop with ExecutioPolicy ByPass and Noexit Parameter
+  2021-05-05        Add Microsoft Azure Data Studio / Add Save Button
+  2021-05-03        GUI Correction deviceTRUST / Add Zoom Full Client Install and Download / Connect the Selection Machine Type Physical to Zoom Full Client, OneDrive User Based and new install.xml file configuration for Microsoft365 Apps and Office 2019 without SharedComputerLicensing / Change download setting for Microsoft365 Apps and Office 2019 install files to Install section (Automated creation of the install.xml is still in the download area and can therefore be adjusted before downloading the install files) / Add Wireshark Download Function / Add Wireshark
+  2021-05-02        Add Microsoft Teams User Based Download and Install / Add Visual Studio Code Per User Installer / Connect the Selection Machine Type Physical to Microsoft Teams User Based, Slack Per User and Visual Studio Code Per User
+  2021-05-01        Adding the new parameter file to extend the parameter execution with a possibility of software selection. / Add auto update for parameter start (-list) with -file parameter / Add Machine Type Selection
+  2021-04-30        Add PuTTY Download Function / Add Paint.Net, GIMP, Microsoft PowerToys, Microsoft Visual Studio 2019, Microsoft Visual Studio Code, PuTTY & TeamViewer
+  2021-04-29        Correction Pending Reboot and AutoUpdate Script with List Parameter
+  2021-04-22        Little customize to the auto update (Error with IE first launch error)
+  2021-04-21        Customize Auto Update (TLS12 Error) / Teams AutoStart Kill registry query / Correction Teams Outlook Addin registration
+  2021-04-16        Script cleanup using the PSScriptAnalyzer suggestions / Add new version check with auto download
+  2021-04-15        Add Microsoft Edge Dev and Beta Channel / Add Microsoft OneDrive ADM64
+  2021-04-13        Change encoding to UTF-8withBOM / Correction displayed Current Version Install Adobe Reader DC
+  2021-04-12        Correction eng dash
+  2021-04-11        Implement new MSI Install Function
+  2021-04-09        Change color scheme of the messages in Install section
+  2021-04-08        Change color scheme of the messages in Download section / New central MSI Install Function
+  2021-04-07        Change to faster download method
+  2021-04-06        Change to new Evergreen Commands
+  2021-03-30        Add Install Zoom + Zoom Plugin for Citrix Receiver and deviceTRUST (Client, Host and Console)
+  2021-03-29        Correction Microsoft FSLogix registry entries / Correction Microsoft OneDrive Installer / Add Install Microsoft .Net Framework, ShareX, Slack and Microsoft PowerShell / Correction Zoom and deviceTRUST Download
+  2021-03-26        Add Pending Reboot Check / Add Install RemoteDesktopManager / Icon Delete Public Desktop for KeePass, mRemoteNG, WinSCP and VLC Player
+  2021-03-25        Add Download Slack and ShareX / Add new Software to GUI
+  2021-03-24        Add Download Microsoft PowerShell, Microsoft .Net, RemoteDesktopManager, deviceTRUST and Zoom
+  2021-03-23        Added the possibility to delete Microsoft Teams AutoStart in the GUI / Change Microsoft Edge service to manual
+  2021-03-22        Add Comments / Add tag to find the places faster when new application is added / Change Install Logging function / Change Adobe Pro DC Download request
+  2021-03-16        Fix Silent Installation of Foxit Reader / Delete Public Desktop Icon of Microsoft Teams, VLC Player and Foxit Reader / Add IrfanView in GUI / Add IrfanView Install and Download / Add Microsoft Teams Developer Ring
+  2021-03-15        New Install Parameter Microsoft Edge and Microsoft Teams / Post Setup Customization FSLogix, Microsoft Teams and Microsoft FSLogix
+  2021-03-14        New Install Parameter Adobe Reader DC, Mozilla Firefox and Oracle Java 8 / GUI new Logo Location
+  2021-03-13        Adding advanced logging for BIS-F, Citrix Hypervisor Tools, Google Chrome, KeePass, Microsoft Edge, Mozilla Firefox, mRemoteNG, Open JDK and VLC Player installation / Adobe Reader Registry Filter Customization / New install parameter Foxit Reader
+  2021-03-10        Fix Citrix Workspace App File / Adding advanced logging for Microsoft Teams installation
+  2021-03-05        Adjustment regarding merge #122 (Get-AdobeAcrobatReader)
+  2021-03-02        Add Microsoft Teams Citrix Api Hook / Correction En dash Error
+  2021-02-28        Implementation of LastSetting memory
+  2021-02-26        Add choice of version type option in TreeSize / Add choice of version type option in VLC-Player / Add choice of version type option in VMware Tools / Fix installed version detection for x86 / x64 for Microsoft Edge, Google Chrome, 7-Zip, Citrix Hypervisor Tools, Mozilla Firefox, Microsoft365, Microsoft Teams, Microsoft Edge, Notepad++, openJDK, Oracle Java 8, VLC Player and VMware Tols/ Correction Foxit Reader gui variable / Correction version.txt for Microsoft Teams, Notepad++, openJDK, Oracle Java 8, VLC Player and VMware Tools
+  2021-02-25        Set Mark Jump markers for better editing / Add choice of architecture and update ring options in Microsoft Teams / Add choice of architecture option in Notepad++ / Add choice of architecture option in openJDK / Add choice of architecture option in Oracle Java 8
+  2021-02-23        Correction Microsoft Edge Download / Google Chrome Version File
+  2021-02-22        Add choice of architecture, language and channel (Latest and ESR) options in Mozilla Firefox / Add choice of language option in Foxit Reader / Add choice of architecture option in Google Chrome / Add choice of channel, architecture and language options in Microsoft 365 Apps / Add choice of architecture option in Microsoft Edge / Add choice of architecture and language options in Microsoft Office 2019 / Add choice of update ring option in Microsoft OneDrive
+  2021-02-19        Implementation of new GUI / Add choice of architecture option in 7-Zip / Add choice of language option in Adobe Reader DC / Add choice of architecture option in Citrix Hypervisor Tools / Add choice of release option in Citrix Workspace App (Merge LTSR and CR script part)
+  2021-02-18        Correction Code regarding location of scripts at MS365Apps and MSOffice2019. Removing Download Time Files.
+  2021-02-15        Change MS Teams Downloader / Correction GUI Select All / Add Download MS Apps 365 & Office 2019 Install Files / Add Uninstall and Install MS Apps 365 & Office 2019
+  2021-02-14        Change Adobe Acrobat DC Downloader
+  2021-02-12        Add Download Citrix Hypervisor Tools, Greenshot, Firefox, Foxit Reader & Filezilla / Correction Citrix Workspace Download & Install Folder / Adding Citrix Receiver Cleanup Utility
+  2021-02-04        Correction OracleJava8 detection / Add Environment Variable $env:evergreen for script path
+  2021-02-03        Addition of verbose comments. Chrome and Edge customization regarding disabling services and scheduled tasks.
+  2021-02-02        Add Install OpenJDK / Add Install VMware Tools / Add Install Oracle Java 8 / Add Install Adobe Reader DC
+  2021-02-01        Add Gui Mode as Standard
+  2021-01-31        Error solved: Installation Workspace App -> Wrong Variable / Error solved: Detection acute version 7-Zip -> Limitation of the results
+  2021-01-30        Error solved: No installation without parameters / Add WinSCP Install
+  2021-01-29        Initial Version
 
 .PARAMETER ESfile
 
@@ -1108,9 +1110,9 @@ Function Get-MicrosoftTeamsUser() {
     $appURLVersion = "https://github.com/ItzLevvie/MicrosoftTeams-msinternal/blob/master/defconfig"
     Try {
         $webRequest = Invoke-WebRequest -UseBasicParsing -Uri ($appURLVersion) -SessionVariable websession
-        $TeamsUserVersionGeneral = Get-EvergreenApp -Name MicrosoftTeams | Where-Object { $_.Architecture -eq "x64" -and $_.Ring -eq "General" -and $_.Type -eq "msi"}
+        $TeamsUserVersionGeneral = @(Get-EvergreenApp -Name MicrosoftTeams -WarningAction SilentlyContinue | Where-Object { $_.Architecture -eq "x64" -and $_.Ring -eq "General" -and $_.Type -in @("exe", "msi") -and $_.Version -and $_.URI }) | Sort-Object @{ Expression = { if ($_.Type -eq "exe") { 0 } else { 1 } } } | Select-Object -First 1
         $VersionGeneral = $TeamsUserVersionGeneral.Version
-        $TeamsUserVersionPreview = Get-EvergreenApp -Name MicrosoftTeams | Where-Object { $_.Architecture -eq "x64" -and $_.Ring -eq "Preview" -and $_.Type -eq "msi"}
+        $TeamsUserVersionPreview = @(Get-EvergreenApp -Name MicrosoftTeams -WarningAction SilentlyContinue | Where-Object { $_.Architecture -eq "x64" -and $_.Ring -eq "Preview" -and $_.Type -in @("exe", "msi") -and $_.Version -and $_.URI }) | Sort-Object @{ Expression = { if ($_.Type -eq "exe") { 0 } else { 1 } } } | Select-Object -First 1
         $VersionPreview = $TeamsUserVersionPreview.Version
     }
     Catch {
@@ -1350,7 +1352,7 @@ Function Get-ControlUpEdgeDX() {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-    $appURLVersion = "https://www.controlup.com/controlup-release-notes"
+    $appURLVersion = "https://support.controlup.com/release-notes-current"
     Try {
         $webRequest = Invoke-WebRequest -UseBasicParsing -Uri ($appURLVersion) -SessionVariable websession
     }
@@ -1359,9 +1361,10 @@ Function Get-ControlUpEdgeDX() {
         Break
     }
     Finally {
-        $regexAppVersion = "Version.*Build.*\)"
-        $webVersion = $webRequest.RawContent | Select-String -Pattern $regexAppVersion -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $appVersion = $webVersion.Split(" ")[-1].Trim(")")
+        $releaseText = [System.Net.WebUtility]::HtmlDecode([regex]::Replace([string]$webRequest.Content, '<[^>]+>', ' '))
+        $versionMatch = [regex]::Match($releaseText, '(?i)Windows\s+Agent\s+Manager\s+version\s+(\d+(?:\.\d+){2,3})')
+        if (-not $versionMatch.Success) { throw "Could not extract ControlUp Agent Manager version from release notes." }
+        $appVersion = $versionMatch.Groups[1].Value
 
         $appxURL = "https://downloads.sip.controlup.com/agentmanagersetup.msi"
 
@@ -1381,41 +1384,31 @@ Function Get-CiscoWebex() {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-    $appURLVersion = "https://www.webex.com/downloads/teams-vdi.html"
-    Try {
-        $webRequest = Invoke-WebRequest -UseBasicParsing -Uri ($appURLVersion) -SessionVariable websession
-    }
-    Catch {
-        Throw "Failed to connect to URL: $appURLVersion with error $_."
-        Break
-    }
-    Finally {
-        $regexAppVersion = "Webex App.*\(.*\)"
-        $regexAppURL64 = "vdi-hvd-aws-gold\/.*\/Webex\.msi"
-        $regexAppURL32 = "vdi-hvd-aws-gold\/.*\/Webex_x86\.msi"
-        $webVersionCW = $webRequest.RawContent | Select-String -Pattern $regexAppVersion -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $appVersion = $webVersionCW.Split("(")[1].Trim(")")
-        $webURL64 = $webRequest.RawContent | Select-String -Pattern $regexAppURL64 -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $appxURL64 = "https://binaries.webex.com/" + $webURL64
-        $webURL32 = $webRequest.RawContent | Select-String -Pattern $regexAppURL32 -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $appxURL32 = "https://binaries.webex.com/" + $webURL32
 
-        $PSObjectx64 = [PSCustomObject] @{
-            Version      = "$appVersion"
+    # Use Cisco's VDI release notes as the authoritative source. The former
+    # webex.com page changed its markup and caused the old regex to return "...".
+    $appURLVersion = "https://help.webex.com/en-us/article/ntp1us7/Webex-App-VDI-Release-Notes"
+    try {
+        $webRequest = Invoke-WebRequest -UseBasicParsing -Uri $appURLVersion -ErrorAction Stop
+        $html = [string]$webRequest.Content
+        $plainText = [System.Net.WebUtility]::HtmlDecode([regex]::Replace($html, '<[^>]+>', ' '))
+        $versionMatch = [regex]::Match($plainText, 'Webex App\s*\((\d+(?:\.\d+){3})\)')
+        $urlMatch = [regex]::Match($html, 'https://binaries\.webex\.com/Webex-Desktop-Windows-x64-Combined-VDI-Gold/[^"''\s<>]+/WebexBundle\.msi')
+
+        if (-not $versionMatch.Success -or -not $urlMatch.Success) {
+            throw "Cisco Webex VDI release notes did not contain a valid x64 version and MSI download link."
+        }
+
+        [PSCustomObject]@{
+            Version      = $versionMatch.Groups[1].Value
             Architecture = "x64"
-            URI          = $appxURL64
+            URI           = [System.Net.WebUtility]::HtmlDecode($urlMatch.Value)
         }
-        $PSObjectx86 = [PSCustomObject] @{
-            Version      = "$appVersion"
-            Architecture = "x86"
-            URI          = $appxURL32
-        }
-
-        Write-Output -InputObject $PSObjectx64
-        Write-Output -InputObject $PSObjectx86
+    }
+    catch {
+        throw "Failed to resolve Cisco Webex VDI download metadata from $appURLVersion. $($_.Exception.Message)"
     }
 }
-
 # Function Cisco Webex VDI Plugin Download
 #========================================================================================================================================
 Function Get-CiscoWebexVDI() {
@@ -1463,37 +1456,18 @@ Function Get-DWGTrueView() {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-    $appURLVersion = "https://www.autodesk.com/products/dwg-trueview/overview"
-    Try {
-        #$webRequest = Invoke-WebRequest -UseBasicParsing -Uri ($appURLVersion) -SessionVariable websession
-    }
-    Catch {
-        Throw "Failed to connect to URL: $appURLVersion with error $_."
-        Break
-    }
-    Finally {
-        #$regexAppVersion = "DWGTrueView_.{4}"
-        #$webVersionDWG = $webRequest.RawContent | Select-String -Pattern $regexAppVersion -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        #$appVersion = $webVersionDWG.Split("_")[1]
-        $appVersion = "2025"
 
-        #$regexAppURL = "https://efulfillment.*DWGTrueView_" + "$appVersion" + ".*_English_64bit_dlm.sfx.exe"
-        #$webURL = $webRequest.RawContent | Select-String -Pattern $regexAppURL -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        #$appx64URL = ""$webURL.Split('"')[0]""
-        $appx64URL = "https://upload2.delivery.autodesk.com/WebInstall3StubGUI-1736516951798.exe?response-content-disposition=attachment%3B%20filename%20%3D%22Autodesk_DWG_TrueView_2025_en-US_setup_webinstall.exe%22%20%3B%20filename%2A%3DUTF-8%27%27Autodesk_DWG_TrueView_2025_en-US_setup_webinstall.exe"
+    # Autodesk current 2027 English x64 Create Installer endpoint.
+    $appVersion = '2027'
+    $appx64URL = 'https://efulfillment.autodesk.com/NetSWDLD/ODIS/prd/2027/PLC0000037/045D668C-3014-35D6-A2BE-4C82327A8A3E/SFX/TrueView_2027_english_us_db_001_002.exe'
 
-        $PSObjectx64 = [PSCustomObject] @{
-            Version      = $appVersion
-            Language      = "English"
-            Architecture = "x64"
-            URI          = $appx64URL
-        }
-
-        Write-Output -InputObject $PSObjectx64
-        
+    [PSCustomObject] @{
+        Version      = $appVersion
+        Language     = 'English'
+        Architecture = 'x64'
+        URI          = $appx64URL
     }
 }
-
 # Function Total Commander Download
 #========================================================================================================================================
 Function Get-TotalCommander() {
@@ -1571,7 +1545,7 @@ Function Get-JabraDirect() {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-    $appURLVersion = "https://www.jabra.com/Support/release-notes/release-note-jabra-direct"
+    $appURLVersion = "https://www.jabra.com/en-emea/support/release-notes/release-note-jabra-direct"
     Try {
         $webRequest = Invoke-WebRequest -UseBasicParsing -Uri ($appURLVersion) -SessionVariable websession
     }
@@ -1580,9 +1554,10 @@ Function Get-JabraDirect() {
         Break
     }
     Finally {
-        $regexAppVersion = "((?:\d+\.)+\d+)<br>"
-        $webVersion = $webRequest.RawContent | Select-String -Pattern $regexAppVersion -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $appVersion = $webVersion.Trim("<br>")
+        $releaseText = [System.Net.WebUtility]::HtmlDecode([regex]::Replace([string]$webRequest.Content, '<[^>]+>', ' '))
+        $versionMatch = [regex]::Match($releaseText, '(?i)(?:Release\s+version|Version\s+freigeben)\s+(\d+(?:\.\d+)+)')
+        if (-not $versionMatch.Success) { throw "Could not extract Jabra Direct version from release notes." }
+        $appVersion = $versionMatch.Groups[1].Value
         
         $appURL = "https://jabraxpressonlineprdstor.blob.core.windows.net/jdo/JabraDirectSetup.exe"
         
@@ -4756,10 +4731,11 @@ Function DS_WriteLog {
 # Disable progress bar while downloading
 $ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'SilentlyContinue'
+$script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.03"
+$eVersion = "2.11.17"
 $WebVersion = ""
 $RemoteCommitSha = ""
 $RemoteBlobSha = ""
@@ -4846,9 +4822,22 @@ Start-Transcript $LogGlobal | Out-Null
 # Script Version
 # ========================================================================================================================================
 Write-Output ""
-Write-Host -BackgroundColor DarkGreen -ForegroundColor Yellow "       NeverRed - Update your Software, the lazy way             "
-Write-Host -BackgroundColor DarkGreen -ForegroundColor Yellow "      Manuel Winkel - Deyda Consulting GmbH (www.deyda.net)      "
-Write-Host -BackgroundColor DarkGreen -ForegroundColor Yellow "                      Version $eVersion                            "
+$BannerWidth = 80
+try {
+    $BannerWidth = [Math]::Max(20, [int]$host.UI.RawUI.WindowSize.Width - 1)
+}
+catch {
+    # Use a fixed-width banner when the script runs without an interactive console.
+}
+$BannerRows = @(
+    "NeverRed - Update your Software, the lazy way",
+    "Manuel Winkel - Deyda Consulting GmbH (www.deyda.net)",
+    "Version $eVersion"
+)
+foreach ($BannerRow in $BannerRows) {
+    $BannerText = ("  " + $BannerRow).PadRight($BannerWidth)
+    Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor Yellow
+}
 $host.ui.RawUI.WindowTitle ="NeverRed - Update your Software, the lazy way - Manuel Winkel (www.deyda.net) - Version $eVersion  "
 
 If (Test-Path "$PSScriptRoot\update.ps1" -PathType leaf) {
@@ -10862,14 +10851,15 @@ If ($Download -eq "1") {
                 [string]$EvergreenUpdateWarning
             }
 
-            # Windows PowerShell 5.1 has no Invoke-WebRequest -Resume parameter.
-            # Evergreen validates the existing local cache afterwards, so suppress only this known warning.
-            if ($WarningMessage -notmatch '(?i)\bResume\b') {
+            # Evergreen may pass Invoke-WebRequest parameters unsupported by the active PowerShell
+            # version while retrieving its optional SHA256 hash file. It then continues cache validation
+            # and synchronization. Suppress only these known compatibility warnings; retain all others.
+            $KnownParameterCompatibilityWarning = $WarningMessage -match '(?i)(?:parameter cannot be found|no parameter.{0,40}found|kein parameter gefunden|does not contain a parameter).{0,160}\b(?:Resume|OperationTimeoutSeconds|Method)\b'
+            if (-not $KnownParameterCompatibilityWarning) {
                 Write-Warning $WarningMessage
             }
         }
     }
-
     If (!($NoPSModuleCheck)) {
         #// Mark: Install / Update PowerShell module
         Write-Host -ForegroundColor DarkGray "Install / Update PowerShell module!"
@@ -10942,7 +10932,15 @@ If ($Download -eq "1") {
 
             # Final validation
             if ((Test-Path $EvergreenApps) -and (Test-Path $EvergreenManifests)) {
-                Write-Host -ForegroundColor Green "Evergreen module initialized"
+                Write-Output ""
+$EvergreenCacheVersionFile = Join-Path $EvergreenCache ".evergreen_version"
+$EvergreenCacheVersion = "unknown"
+if (Test-Path -LiteralPath $EvergreenCacheVersionFile) {
+    $EvergreenCacheVersion = (Get-Content -LiteralPath $EvergreenCacheVersionFile -Raw -ErrorAction SilentlyContinue).Trim()
+    if (-not $EvergreenCacheVersion) { $EvergreenCacheVersion = "unknown" }
+}
+Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initialized"
             }
             else {
                 Write-Host -ForegroundColor Red "Evergreen module initialization failed - Apps or Manifests missing."
@@ -11015,7 +11013,15 @@ If ($Download -eq "1") {
 
                 # Final validation
                 if ((Test-Path $EvergreenApps) -and (Test-Path $EvergreenManifests)) {
-                    Write-Host -ForegroundColor Green "Evergreen module initialized"
+                    Write-Output ""
+$EvergreenCacheVersionFile = Join-Path $EvergreenCache ".evergreen_version"
+$EvergreenCacheVersion = "unknown"
+if (Test-Path -LiteralPath $EvergreenCacheVersionFile) {
+    $EvergreenCacheVersion = (Get-Content -LiteralPath $EvergreenCacheVersionFile -Raw -ErrorAction SilentlyContinue).Trim()
+    if (-not $EvergreenCacheVersion) { $EvergreenCacheVersion = "unknown" }
+}
+Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initialized"
                 }
                 else {
                     Write-Host -ForegroundColor Red "Evergreen module initialization failed - Apps or Manifests missing."
@@ -11085,7 +11091,15 @@ If ($Download -eq "1") {
 
                 # Final validation
                 if ((Test-Path $EvergreenApps) -and (Test-Path $EvergreenManifests)) {
-                    Write-Host -ForegroundColor Green "Evergreen module initialized"
+                    Write-Output ""
+$EvergreenCacheVersionFile = Join-Path $EvergreenCache ".evergreen_version"
+$EvergreenCacheVersion = "unknown"
+if (Test-Path -LiteralPath $EvergreenCacheVersionFile) {
+    $EvergreenCacheVersion = (Get-Content -LiteralPath $EvergreenCacheVersionFile -Raw -ErrorAction SilentlyContinue).Trim()
+    if (-not $EvergreenCacheVersion) { $EvergreenCacheVersion = "unknown" }
+}
+Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initialized"
                 }
                 else {
                     Write-Host -ForegroundColor Red "Evergreen module initialization failed - Apps or Manifests missing."
@@ -11164,6 +11178,7 @@ If ($Download -eq "1") {
                 Write-Output ""
             }
         }
+        Import-Module VcRedist -RequiredVersion ([version]$va) -Force -ErrorAction Stop
         If (!(Get-Module -ListAvailable -Name PSWindowsUpdate)) {
             Write-Host "Install PSWindowsUpdate module."
             Install-Module PSWindowsUpdate -Force | Import-Module PSWindowsUpdate
@@ -11904,6 +11919,7 @@ If ($Download -eq "1") {
             Write-Host -ForegroundColor Cyan "No new version available"
             Write-Output ""
         }
+        If ($BISF_Tools -ne 1) { Write-Host -ForegroundColor DarkGray "BIS-F Additional Tools not selected (-)." }
         If ($BISF_Tools -eq 1) {
             Write-Host -ForegroundColor Magenta "Download BIS-F Additional Tools"
             $Product1 = "Citrix Optimizer"
@@ -12108,28 +12124,30 @@ If ($Download -eq "1") {
             $PackageName = "webexteams-" + "$CiscoWebexTeamsArchitectureClear"
             $WebexTeamsD = Get-CiscoWebex | Where-Object { $_.Architecture -eq "$CiscoWebexTeamsArchitectureClear"}
             $Version = $WebexTeamsD.Version
-            $CiscoSplit = $Version.split(".")
-            $CiscoStringMiddle = ([regex]::Matches($CiscoSplit[1], "." )).count
-            If ($CiscoStringMiddle -lt "2") {
-                $CiscoSplit[1] = "0" + $CiscoSplit[1]
-                $Version = $CiscoSplit[0] + "." + $CiscoSplit[1] + "." + $CiscoSplit[2] + "." + $CiscoSplit[3]
-            }
+            if ($Version -match '^\d+(?:\.\d+){3}$') {
+                $CiscoSplit = $Version.Split(".")
+                if ($CiscoSplit[1].Length -lt 2) { $CiscoSplit[1] = "0" + $CiscoSplit[1] }
+                $Version = $CiscoSplit -join "."
+            } else { $Version = "" }
             $URL = $WebexTeamsD.uri
             Add-Content -Path "$FWFile" -Value "$URL"
             $InstallerType = "msi"
             $Source = "$PackageName" + "." + "$InstallerType"
             $VersionPath = "$PSScriptRoot\$Product\Version_" + "$CiscoWebexTeamsArchitectureClear" + ".txt"
             $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
-            $CiscoCurrentSplit = $CurrentVersion.split(".")
-            $CiscoCurrentStringMiddle = ([regex]::Matches($CiscoCurrentSplit[1], "." )).count
-            If ($CiscoCurrentStringMiddle -lt "2") {
-                $CiscoCurrentSplit[1] = "0" + $CiscoCurrentSplit[1]
-                $CurrentVersion = $CiscoCurrentSplit[0] + "." + $CiscoCurrentSplit[1] + "." + $CiscoCurrentSplit[2] + "." + $CiscoCurrentSplit[3]
-            }
+            if ($CurrentVersion -match '^\d+(?:\.\d+){3}$') {
+                $CiscoCurrentSplit = $CurrentVersion.Split(".")
+                if ($CiscoCurrentSplit[1].Length -lt 2) { $CiscoCurrentSplit[1] = "0" + $CiscoCurrentSplit[1] }
+                $CurrentVersion = $CiscoCurrentSplit -join "."
+            } else { $CurrentVersion = "" }
             Write-Host -ForegroundColor Magenta "Download $Product $CiscoWebexTeamsArchitectureClear"
             Write-Host "Download Version: $Version"
             Write-Host "Current Version:  $CurrentVersion"
-            If ($CurrentVersion -lt $Version) {
+            If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+                Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+                Write-Output ""
+            }
+            ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
                 Write-Host -ForegroundColor Green "Update available"
                 If ($WhatIf -eq '0') {
                     If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -12175,7 +12193,11 @@ If ($Download -eq "1") {
             Write-Host -ForegroundColor Magenta "Download $Product $CiscoWebexTeamsArchitectureClear"
             Write-Host "Download Version: $Version"
             Write-Host "Current Version:  $CurrentVersion"
-            If ($CurrentVersion -lt $Version) {
+            If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+                Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+                Write-Output ""
+            }
+            ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
                 Write-Host -ForegroundColor Green "Update available"
                 If ($WhatIf -eq '0') {
                     If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -12213,9 +12235,20 @@ If ($Download -eq "1") {
     If ($CitrixFiles -eq 1) {
         $Product = "Citrix Files"
         $PackageName = "CitrixFilesForWindows"
-        $CitrixFilesD = Get-NevergreenApp -Name CitrixFiles | Where-Object {$_.Type -eq "Msi"}
-        $Version = $CitrixFilesD.Version
-        $URL = $CitrixFilesD.uri
+        # Nevergreen's CitrixShareFile resolver points to a retired Citrix URL. Use ShareFile's
+        # published Windows release page for the version and its stable x64 MSI endpoint.
+        $CitrixFilesVersionPage = "https://docs.sharefile.com/en-us/sharefile/sharefile-app/sharefile-for-windows/win-manual-installation"
+        $CitrixFilesVersion = ""
+        try {
+            $CitrixFilesPage = Invoke-WebRequest -UseBasicParsing -Uri $CitrixFilesVersionPage -TimeoutSec 30 -ErrorAction Stop
+            $CitrixFilesVersionMatch = [regex]::Match([string]$CitrixFilesPage.Content, '(?i)ShareFile for Windows version\s+(\d+(?:\.\d+){1,3})')
+            if ($CitrixFilesVersionMatch.Success) { $CitrixFilesVersion = $CitrixFilesVersionMatch.Groups[1].Value }
+        }
+        catch {
+            Write-Verbose "Could not read the ShareFile for Windows version page: $($_.Exception.Message)"
+        }
+        $Version = $CitrixFilesVersion
+        $URL = "https://dl.sharefile.com/sfwin-msi-x64"
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "msi"
         $Source = "$PackageName" + "." + "$InstallerType"
@@ -12224,7 +12257,12 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Host -ForegroundColor Yellow "ShareFile's official release page did not return a readable version; verify the page or download manually from https://docs.sharefile.com/en-us/sharefile/sharefile-downloads."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\Citrix\$Product")) { New-Item -Path "$PSScriptRoot\Citrix\$Product" -ItemType Directory | Out-Null }
@@ -12261,7 +12299,7 @@ If ($Download -eq "1") {
     If ($Citrix_Hypervisor_Tools -eq 1) {
         $Product = "Citrix Hypervisor Tools"
         $PackageName = "managementagent" + "$CitrixHypervisorToolsArchitectureClear"
-        $CitrixHypervisor = Get-EvergreenApp -Name CitrixVMTools | Where-Object {$_.Architecture -eq "$CitrixHypervisorToolsArchitectureClear"} | Select-Object -Last 1
+        $CitrixHypervisor = Get-EvergreenApp -Name CitrixVMTools -WarningAction SilentlyContinue | Where-Object {$_.Architecture -eq "$CitrixHypervisorToolsArchitectureClear"} | Select-Object -Last 1
         $Version = $CitrixHypervisor.Version
         $URL = $CitrixHypervisor.uri
         Add-Content -Path "$FWFile" -Value "$URL"
@@ -12272,7 +12310,12 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product $CitrixHypervisorToolsArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Host -ForegroundColor Yellow "Citrix VM Tools were removed from Evergreen because their download requires Citrix sign-in; obtain the installer from your authorized Citrix account."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\Citrix\$Product")) { New-Item -Path "$PSScriptRoot\Citrix\$Product" -ItemType Directory | Out-Null }
@@ -12314,23 +12357,19 @@ If ($Download -eq "1") {
             2 {$PackageName = "CitrixWorkspaceAppWeb"}
             3 {$PackageName = "CitrixWorkspaceAppWeb"}
         }
-        If ($CitrixWorkspaceAppReleaseClear -eq "Current") {
-            #$WSACD = Get-WorkspaceAppCurrent
-            $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction:SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" -and $_.Architecture -eq $CitrixWorkspaceAppArchitectureClear } | Select-Object -First 1
+        $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" } | Select-Object -First 1
+        If ($WSACD) {
+            $Version = $WSACD.version
+            If ($Version -eq "0.0.0.0") {
+                $Version = ([regex]::Match($WSACD.uri, 'CitrixWorkspaceApp([\d\.]+)\.exe')).Groups[1].Value
+            }
+            If ($Version) {
+                $Version = ($Version.Split('.') | % { $_.PadLeft(2,'0') }) -join '.'
+            }
+            $URL = $WSACD.uri
         } else {
-            $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction:SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" -and $_.Architecture -eq $CitrixWorkspaceAppArchitectureClear } | Select-Object -First 1
-        }
-        If (!$WSACD) { throw "Citrix Workspace App $CitrixWorkspaceAppReleaseClear ($CitrixWorkspaceAppArchitectureClear) ist in den Evergreen-Daten nicht verfügbar." }
-        $Version = $WSACD.version
-        If ($Version -eq "0.0.0.0") {
-            $Version = ([regex]::Match($WSACD.uri, 'CitrixWorkspaceApp([\d\.]+)\.exe')).Groups[1].Value
-        }
-        If ($Version) {
-            $Version = ($Version.Split('.') | % { $_.PadLeft(2,'0') }) -join '.'
-        }
-        $URL = $WSACD.uri
-        If ($URL -eq "https://downloadplugins.citrix.com/ReceiverUpdates/Prod/Receiver/Win/CitrixWorkspaceApp26.3.1.194.exe") {
-            $URL = "https://downloadplugins.citrix.com/Windows/CitrixWorkspaceApp.exe"
+            $Version = ""
+            $URL = ""
         }
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "exe"
@@ -12357,7 +12396,12 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Host -ForegroundColor Yellow "Evergreen did not return a matching Citrix release stream. Check the Citrix Workspace app downloads page or retry after the Citrix update feed is available."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\Citrix\$Product")) { New-Item -Path "$PSScriptRoot\Citrix\$Product" -ItemType Directory | Out-Null }
@@ -12571,7 +12615,11 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -12717,7 +12765,12 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product $deviceTRUSTArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Host -ForegroundColor Yellow "No standalone Evergreen package is available. The deviceTRUST client extension is included with Workspace app 2503+, and the agent with CVAD VDA 2503+; use Citrix downloads for older releases or the deviceTRUST Console."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) {New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null}
@@ -12899,18 +12952,24 @@ If ($Download -eq "1") {
     If ($FoxitPDFEditor -eq 1) {
         $Product = "Foxit PDF Editor"
         $PackageName = "FoxitPDFEditor-Setup-" + "$FoxitPDFEditorLanguageClear"
-        $FoxitPDFEditorD = Get-EvergreenApp -Name FoxitPDFEditor -WarningAction:SilentlyContinue | Where-Object {$_.Language -eq "$FoxitPDFEditorLanguageClear"}
+        $FoxitPDFEditorCandidates = Get-EvergreenApp -Name FoxitPDFEditor -WarningAction SilentlyContinue | Where-Object { $_.Language -eq "$FoxitPDFEditorLanguageClear" -or $_.Language -eq "Multi-Language" }
+        $FoxitPDFEditorD = $FoxitPDFEditorCandidates | Sort-Object @{Expression={if ($_.Type -eq "exe") {0} elseif ($_.Type -eq "msi") {1} else {2}}} | Select-Object -First 1
         $Version = $FoxitPDFEditorD.Version
         $URL = $FoxitPDFEditorD.uri
         Add-Content -Path "$FWFile" -Value "$URL"
-        $InstallerType = "msi"
+        $InstallerType = [string]$FoxitPDFEditorD.Type
         $Source = "$PackageName" + "." + "$InstallerType"
         $VersionPath = "$PSScriptRoot\$Product\Version_" + "$FoxitPDFEditorLanguageClear" + ".txt"
         $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
         Write-Host -ForegroundColor Magenta "Download $Product $FoxitPDFEditorLanguageClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$' -or $InstallerType -notin @("exe", "msi")) {
+            Write-Host -ForegroundColor Red "Could not resolve a supported Foxit PDF Editor version, installer type, or download URL; skipping."
+            Write-Host -ForegroundColor Yellow "Foxit currently supplies a multilingual installer; the selected language is applied during installation."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -12920,7 +12979,7 @@ If ($Download -eq "1") {
                         Write-Host "Copy $Product installer version $CurrentVersion to repository folder"
                         If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product")) { New-Item -Path "$PSScriptRoot\_Repository\$Product" -ItemType Directory | Out-Null }
                         If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion")) { New-Item -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ItemType Directory | Out-Null }
-                        Copy-Item -Path "$PSScriptRoot\$Product\*.msi" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
+                        Copy-Item -Path "$PSScriptRoot\$Product\FoxitPDFEditor-Setup-*" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
                         Write-Host -ForegroundColor Green "Copy of the current version $CurrentVersion finished!"
                     }
                 }
@@ -12943,7 +13002,7 @@ If ($Download -eq "1") {
         }
     }
 
-    #// Mark: Download Foxit Reader
+        #// Mark: Download Foxit Reader
     If ($Foxit_Reader -eq 1) {
         $Product = "Foxit Reader"
         $PackageName = "FoxitReader-Setup-" + "$FoxitReaderLanguageClear"
@@ -13462,7 +13521,10 @@ If ($Download -eq "1") {
     If ($ImageGlass -eq 1) {
         $Product = "ImageGlass"
         $PackageName = "ImageGlass_" + "$ImageGlassArchitectureClear"
-        $ImageGlassD = Get-EvergreenApp -Name ImageGlass | Where-Object { $_.Architecture -eq "x64" -and $_.URI -notlike "*delete*"  }
+        $ImageGlassD = Get-EvergreenApp -Name ImageGlass |
+            Where-Object { $_.Architecture -eq $ImageGlassArchitectureClear -and $_.Type -eq "msi" -and $_.URI -notlike "*delete*" } |
+            Sort-Object -Property Version -Descending |
+            Select-Object -First 1
         $Version = $ImageGlassD.Version
         $URL = $ImageGlassD.uri
         Add-Content -Path "$FWFile" -Value "$URL"
@@ -13583,7 +13645,11 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -13680,7 +13746,7 @@ If ($Download -eq "1") {
         If ($LogMeInGoToMeetingInstallerClear -eq 'Machine Based') {
             $Product = "LogMeIn GoToMeeting XenApp"
             $PackageName = "GoToMeeting-Setup"
-            $LogMeInGoToMeetingD = Get-EvergreenApp -Name LogMeInGoToMeeting | Where-Object { $_.Type -eq "XenAppLatest" }
+            $LogMeInGoToMeetingD = Get-EvergreenApp -Name GoToMeeting | Where-Object { $_.Type -eq "XenAppLatest" }
             $Version = $LogMeInGoToMeetingD.Version
             $URL = $LogMeInGoToMeetingD.uri
             Add-Content -Path "$FWFile" -Value "$URL"
@@ -13690,7 +13756,11 @@ If ($Download -eq "1") {
             Write-Host -ForegroundColor Magenta "Download $Product"
             Write-Host "Download Version: $Version"
             Write-Host "Current Version:  $CurrentVersion"
-            If ($CurrentVersion -lt $Version) {
+            If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+                Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+                Write-Output ""
+            }
+            ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
                 Write-Host -ForegroundColor Green "Update available"
                 If ($WhatIf -eq '0') {
                     If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -13725,7 +13795,7 @@ If ($Download -eq "1") {
         If ($LogMeInGoToMeetingInstallerClear -eq 'User Based') {
             $Product = "LogMeIn GoToMeeting"
             $PackageName = "GoToMeeting-Setup"
-            $LogMeInGoToMeetingD = Get-EvergreenApp -Name LogMeInGoToMeeting | Where-Object { $_.Type -eq "Latest" }
+            $LogMeInGoToMeetingD = Get-EvergreenApp -Name GoToMeeting | Where-Object { $_.Type -eq "Latest" }
             $Version = $LogMeInGoToMeetingD.Version
             $URL = $LogMeInGoToMeetingD.uri
             Add-Content -Path "$FWFile" -Value "$URL"
@@ -13735,7 +13805,11 @@ If ($Download -eq "1") {
             Write-Host -ForegroundColor Magenta "Download $Product"
             Write-Host "Download Version: $Version"
             Write-Host "Current Version:  $CurrentVersion"
-            If ($CurrentVersion -lt $Version) {
+            If ([string]$Version -notmatch '^\d+(?:\.\d+){1,3}$' -or [string]$URL -notmatch '^https?://\S+$') {
+                Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+                Write-Output ""
+            }
+            ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
                 Write-Host -ForegroundColor Green "Update available"
                 If ($WhatIf -eq '0') {
                     If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -13822,7 +13896,11 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product $MSDotNetFrameworkChannelClear channel $MSDotNetFrameworkArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Red "Version or download URL could not be determined for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15289,7 +15367,11 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Red "Version or download URL could not be determined for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15325,29 +15407,25 @@ If ($Download -eq "1") {
     #// Mark: Download Microsoft SQL Server Management Studio
     If ($MSSQLServerManagementStudio -eq 1) {
         $Product = "Microsoft SQL Server Management Studio"
-        $PackageName = "SSMS-Setup_" + "$MSSQLServerManagementStudioLanguageClear"
-        $MSSQLServerManagementStudioD = Get-EvergreenApp -Name MicrosoftSsms -ea silentlyContinue -WarningAction silentlyContinue | Where-Object { $_.Language -eq "$MSSQLServerManagementStudioLanguageClear" }
-        $Version = $MSSQLServerManagementStudioD.Version
-        If ($Version) {
-            $VersionSplit = $Version.split(".")
-            $VersionSplit2 = $VersionSplit[2].Substring(0,3)
-            $Version = $VersionSplit[0] + "." + $VersionSplit[1] + "." + $VersionSplit2
-        }
-        $URL = $MSSQLServerManagementStudioD.uri
-        Add-Content -Path "$FWFile" -Value "$URL"
+        $PackageName = "SSMS-Setup"
+        $MSSQLServerManagementStudioCandidates = @(Get-EvergreenApp -Name MicrosoftSsms -ErrorAction SilentlyContinue -WarningAction SilentlyContinue)
+        $MSSQLServerManagementStudioD = $MSSQLServerManagementStudioCandidates | Where-Object { $_.URI -and $_.Version } | Select-Object -First 1
+        $Version = [regex]::Match([string]$MSSQLServerManagementStudioD.Version, '^\d+(?:\.\d+){1,3}').Value
+        $URL = $MSSQLServerManagementStudioD.URI
+        If ($URL) { Add-Content -Path "$FWFile" -Value "$URL" }
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
-        $VersionPath = "$PSScriptRoot\$Product\Version_" + "$MSSQLServerManagementStudioLanguageClear" + ".txt"
+        $VersionPath = "$PSScriptRoot\$Product\Version.txt"
         $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
-        If ($CurrentVersion) {
-            $VersionSplit = $CurrentVersion.split(".")
-            $VersionSplit2 = $VersionSplit[2].Substring(0,3)
-            $CurrentVersion = $VersionSplit[0] + "." + $VersionSplit[1] + "." + $VersionSplit2
-        }
-        Write-Host -ForegroundColor Magenta "Download $Product $MSSQLServerManagementStudioLanguageClear"
+        $CurrentVersion = [regex]::Match([string]$CurrentVersion, '\d+(?:\.\d+){1,3}').Value
+        Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If (-not $Version -or -not $URL -or $Version -notmatch '^\d+(?:\.\d+){1,3}$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version/download URL for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (-not $CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15365,7 +15443,7 @@ If ($Download -eq "1") {
                 Start-Transcript $LogPS | Out-Null
                 Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
             }
-            Write-Host "Starting download of $Product $MSSQLServerManagementStudioLanguageClear version $Version"
+            Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
                 Write-Verbose "Stop logging"
@@ -15540,67 +15618,11 @@ If ($Download -eq "1") {
             }
         }
         If ($MSTeamsInstallerClear -eq 'User Based') {
-            $Product = "Microsoft Teams User Based"
-            $TeamsD = Get-MicrosoftTeamsUser | Where-Object { $_.Architecture -eq "$MSTeamsArchitectureClear" -and $_.Ring -eq "$MSTeamsRingClear"}
-            $Version = $TeamsD.Version
-            If ($Version) {
-                $TeamsSplit = $Version.split(".")
-                $TeamsStrings = ([regex]::Matches($Version, "\." )).count
-                $TeamsStringLast = ([regex]::Matches($TeamsSplit[$TeamsStrings], "." )).count
-                If ($TeamsStringLast -lt "5") {
-                    $TeamsSplit[$TeamsStrings] = "0" + $TeamsSplit[$TeamsStrings]
-                }
-                $Version = $TeamsSplit[0] + "." + $TeamsSplit[1] + "." + $TeamsSplit[2] + "." + $TeamsSplit[3]
+            If (-not $script:NeverRedTeams1UnsupportedNoticeShown) {
+                Write-Host -ForegroundColor Yellow "Microsoft Teams Classic (Teams 1 / User Based) is no longer supported or available. Use Microsoft Teams 2 instead; skipping."
+                $script:NeverRedTeams1UnsupportedNoticeShown = $true
             }
-            $URL = $TeamsD.uri
-            Add-Content -Path "$FWFile" -Value "$URL"
-            $InstallerType = "exe"
-            $Source = "$PackageName" + "." + "$InstallerType"
-            $VersionPath = "$PSScriptRoot\$Product\Version_" + "$MSTeamsArchitectureClear" + "_$MSTeamsRingClear" + ".txt"
-            $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
-            If ($CurrentVersion) {
-                $TeamsSplit = $CurrentVersion.split(".")
-                $TeamsStrings = ([regex]::Matches($CurrentVersion, "\." )).count
-                $TeamsStringLast = ([regex]::Matches($TeamsSplit[$TeamsStrings], "." )).count
-                If ($TeamsStringLast -lt "5") {
-                    $TeamsSplit[$TeamsStrings] = "0" + $TeamsSplit[$TeamsStrings]
-                }
-                $CurrentVersion = $TeamsSplit[0] + "." + $TeamsSplit[1] + "." + $TeamsSplit[2] + "." + $TeamsSplit[3]
-            }
-            Write-Host -ForegroundColor Magenta "Download $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear"
-            Write-Host "Download Version: $Version"
-            Write-Host "Current Version:  $CurrentVersion"
-            If ($CurrentVersion -lt $Version) {
-                Write-Host -ForegroundColor Green "Update available"
-                If ($WhatIf -eq '0') {
-                    If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
-                    $LogPS = "$PSScriptRoot\$Product\" + "$Product $Version.log"
-                    If ($Repository -eq '1') {
-                        If ($CurrentVersion) {
-                            Write-Host "Copy $Product installer version $CurrentVersion to repository folder"
-                            If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product")) { New-Item -Path "$PSScriptRoot\_Repository\$Product" -ItemType Directory | Out-Null }
-                            If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion")) { New-Item -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ItemType Directory | Out-Null }
-                            Copy-Item -Path "$PSScriptRoot\$Product\*.exe" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
-                            Write-Host -ForegroundColor Green "Copy of the current version $CurrentVersion finished!"
-                        }
-                    }
-                    Remove-Item "$PSScriptRoot\$Product\*" -Recurse
-                    Start-Transcript $LogPS | Out-Null
-                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
-                }
-                Write-Host "Starting download of $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear version $Version"
-                If ($WhatIf -eq '0') {
-                    Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
-                    Write-Verbose "Stop logging"
-                    Stop-Transcript | Out-Null
-                }
-                Write-Host -ForegroundColor Green "Download of the new version $Version finished!"
-                Write-Output ""
-            }
-            Else {
-                Write-Host -ForegroundColor Cyan "No new version available"
-                Write-Output ""
-            }
+            Write-Output ""
         }
     }
 
@@ -15753,7 +15775,11 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Red "Version or download URL could not be determined for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -16894,7 +16920,11 @@ If ($Download -eq "1") {
         Write-Host -ForegroundColor Magenta "Download $Product $PeaZipArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Red "Version or download URL could not be determined for $Product; skipping."
+            Write-Output ""
+        }
+        ElseIf (!$CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -18805,81 +18835,100 @@ If ($Install -eq "1") {
 
     #// Mark: Install Autodesk DWG TrueView
     If ($AutodeskDWGTrueView -eq 1) {
-        $Product = "Autodesk DWG TrueView"
-        # Check, if a new version is available
+        $Product = 'Autodesk DWG TrueView'
         $VersionPath = "$PSScriptRoot\$Product\Version.txt"
-        $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
-        If (!($Version)) {
+        $Version = Get-Content -Path $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        If (-not $Version) {
             $Version = $AutodeskDWGTrueViewD.Version
         }
-        $DWGTrueView = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*DWG TrueView*"}).DisplayName | Sort-Object -Property Version -Descending | Select-Object -First 1
-        If (!$DWGTrueView) {
-            $DWGTrueView = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*DWG TrueView*"}).DisplayName | Sort-Object -Property Version -Descending | Select-Object -First 1
+        $Version = [string]$Version
+        $VersionYear = 0
+        [void][int]::TryParse($Version, [ref]$VersionYear)
+
+        $UninstallPaths = @(
+            'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        )
+        $DWGTrueViewEntries = @()
+        foreach ($UninstallPath in $UninstallPaths) {
+            $DWGTrueViewEntries += Get-ItemProperty -Path $UninstallPath -ErrorAction SilentlyContinue |
+                Where-Object { $_.DisplayName -match 'DWG\s+TrueView' }
         }
-        If ($DWGTrueView) {$DWGTrueViewV = $DWGTrueView.split(" ")[2]}
-        $AutodeskDWGTrueViewInstaller = "AutodeskDWGTrueView.exe"
-        $InstallMSI = "$PSScriptRoot\$Product\DWGTrueView_2023_English_64bit_dlm\x64\dwgviewr\dwgviewr.msi"
+        $InstalledYears = @(
+            foreach ($Entry in $DWGTrueViewEntries) {
+                $YearMatch = [regex]::Match([string]$Entry.DisplayName, '(?<!\d)20\d{2}(?!\d)')
+                if ($YearMatch.Success) { [int]$YearMatch.Value }
+            }
+        )
+        $DWGTrueViewV = $null
+        if ($InstalledYears.Count -gt 0) {
+            $DWGTrueViewV = ($InstalledYears | Measure-Object -Maximum).Maximum
+        }
+
+        $AutodeskDWGTrueViewInstaller = Join-Path "$PSScriptRoot\$Product" 'AutodeskDWGTrueView.exe'
+        $AutodeskSetupFolder = Join-Path $env:USERPROFILE "Downloads\Autodesk\DWG TrueView $Version - English - (EN)"
+        $AutodeskSetupExe = Join-Path $AutodeskSetupFolder 'Setup.exe'
+        $AutodeskInstallSucceeded = $false
+
         Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $DWGTrueViewV"
-        If ($DWGTrueViewV -lt $Version) {
-            DS_WriteLog "I" "Unpacking $Product" $LogFile
-            Write-Host -ForegroundColor Green "Update available"
-            $Options = @(
-                "-suppresslaunch"
-                "-d"
-                "`"$PSScriptRoot\$Product`""
-            )
-            Try {
-                Write-Host "Starting unpacking of $Product version $Version"
-                If ($WhatIf -eq '0') {
-                    Start-Process "$PSScriptRoot\$Product\$AutodeskDWGTrueViewInstaller" -ArgumentList $Options
-                }
-                $p = Get-Process AutodeskDWGTrueView -ErrorAction SilentlyContinue
-                If ($p) {
-                    $p.WaitForExit()
-                    Write-Host -ForegroundColor Green "Unpacking of the new version $Version finished!"
-                }
-            } Catch {
-                Write-Host -ForegroundColor Red "Error unpacking $Product (Error: $($Error[0]))"
-                DS_WriteLog "E" "Error unpacking $Product (Error: $($Error[0]))" $LogFile
-            }
-            DS_WriteLog "I" "Install $Product" $LogFile
-            $Arguments = @(
-                "/i"
-                "`"$InstallMSI`""
-                "/qb ADSK_EULA_STATUS=#1 REBOOT=ReallySuppress ADSK_SETUP_EXE=1"
-            )
-            Try {
-                Write-Host "Starting install of $Product version $Version"
-                If ($WhatIf -eq '0') {
-                    Install-MSI $InstallMSI $Arguments
-                    If (Test-Path -Path "$env:PUBLIC\Desktop\DWG TrueView*.lnk") {Remove-Item -Path "$env:PUBLIC\Desktop\DWG TrueView*.lnk" -Force}
-                    If ($CleanUpStartMenu) {
-                        If (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\DWG TrueView*") {Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\DWG TrueView*" -Recurse -Force}
+        if (($VersionYear -gt 0) -and (($null -eq $DWGTrueViewV) -or ([int]$DWGTrueViewV -lt $VersionYear))) {
+            DS_WriteLog 'I' "Install $Product" $LogFile
+            Write-Host -ForegroundColor Green 'Update available'
+            try {
+                Write-Host "Starting download and extraction of $Product version $Version"
+                if ($WhatIf -eq '0') {
+                    if (-not (Test-Path -LiteralPath $AutodeskDWGTrueViewInstaller)) {
+                        throw "Autodesk installer not found: $AutodeskDWGTrueViewInstaller"
                     }
+                    $BootstrapperProcess = Start-Process -FilePath $AutodeskDWGTrueViewInstaller -ArgumentList '-q' -Wait -PassThru
+                    if ($BootstrapperProcess.ExitCode -ne 0) {
+                        throw "Autodesk Create Installer exited with code $($BootstrapperProcess.ExitCode)."
+                    }
+                    if (-not (Test-Path -LiteralPath $AutodeskSetupExe)) {
+                        throw "Extracted Autodesk Setup.exe not found: $AutodeskSetupExe"
+                    }
+                    Write-Host "Starting silent install of $Product version $Version"
+                    $SetupProcess = Start-Process -FilePath $AutodeskSetupExe -ArgumentList '--silent' -WorkingDirectory $AutodeskSetupFolder -Wait -PassThru
+                    if ($SetupProcess.ExitCode -ne 0) {
+                        throw "Autodesk Setup.exe exited with code $($SetupProcess.ExitCode)."
+                    }
+                    if (Test-Path -Path "$env:PUBLIC\Desktop\DWG TrueView*.lnk") {
+                        Remove-Item -Path "$env:PUBLIC\Desktop\DWG TrueView*.lnk" -Force
+                    }
+                    if ($CleanUpStartMenu) {
+                        if (Test-Path -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\DWG TrueView*") {
+                            Remove-Item -Path "$env:PROGRAMDATA\Microsoft\Windows\Start Menu\Programs\DWG TrueView*" -Recurse -Force
+                        }
+                    }
+                    $AutodeskInstallSucceeded = $true
+                    Write-Host -ForegroundColor Green "Install of $Product version $Version finished!"
+                    DS_WriteLog 'I' "Install of $Product version $Version finished!" $LogFile
                 }
-            } Catch {
-                DS_WriteLog "E" "Error installing $Product (Error: $($Error[0]))" $LogFile
+            } catch {
+                Write-Host -ForegroundColor Red "Error installing $Product (Error: $($_.Exception.Message))"
+                DS_WriteLog 'E' "Error installing $Product (Error: $($_.Exception.Message))" $LogFile
             }
-            DS_WriteLog "-" "" $LogFile
-            Write-Output ""
+            DS_WriteLog '-' '' $LogFile
+            Write-Output ''
         }
-        # Stop, if no new version is available
-        Else {
+        else {
             Write-Host -ForegroundColor Cyan "No update available for $Product"
-            Write-Output ""
+            Write-Output ''
         }
-        If ($CleanUp -eq '1') {
-            If ($WhatIf -eq '0') {
-                Remove-Item "$PSScriptRoot\$Product\*" -Recurse
+        if ($CleanUp -eq '1') {
+            if ($WhatIf -eq '0') {
+                Remove-Item "$PSScriptRoot\$Product\*" -Recurse -ErrorAction SilentlyContinue
+                if ($AutodeskInstallSucceeded -and (Test-Path -LiteralPath $AutodeskSetupFolder)) {
+                    Remove-Item -LiteralPath $AutodeskSetupFolder -Recurse -Force -ErrorAction SilentlyContinue
+                }
             }
             Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
-            DS_WriteLog "-" "" $LogFile
-            Write-Output ""
+            DS_WriteLog '-' '' $LogFile
+            Write-Output ''
         }
     }
-
     #// Mark: Install BIS-F
     If ($BISF -eq 1) {
         $Product = "BIS-F"
@@ -19145,12 +19194,11 @@ If ($Install -eq "1") {
             If (!($Version)) {
                 $Version = $WebexTeamsD.Version
             }
-            $CiscoSplit = $Version.split(".")
-            $CiscoStringMiddle = ([regex]::Matches($CiscoSplit[1], "." )).count
-            If ($CiscoStringMiddle -lt "2") {
-                $CiscoSplit[1] = "0" + $CiscoSplit[1]
-                $Version = $CiscoSplit[0] + "." + $CiscoSplit[1] + "." + $CiscoSplit[2] + "." + $CiscoSplit[3]
-            }
+            if ($Version -match '^\d+(?:\.\d+){3}$') {
+                $CiscoSplit = $Version.Split(".")
+                if ($CiscoSplit[1].Length -lt 2) { $CiscoSplit[1] = "0" + $CiscoSplit[1] }
+                $Version = $CiscoSplit -join "."
+            } else { $Version = "" }
             $CiscoWebexTeamsV = (Get-ItemProperty HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Webex"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
             If (!$CiscoWebexTeamsV) {
                 $CiscoWebexTeamsV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Webex"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
@@ -19526,6 +19574,8 @@ If ($Install -eq "1") {
                 "/ALLOWSAVEPWD=S"
                 "/includeSSON"
                 "/ENABLE_SSON=Yes"
+                # Install the Microsoft Teams VDI plugin required for SlimCore optimization.
+                "/InstallMSTeamsPlugin=Y"
             )
             Try {
                 Write-Host "Starting install of $Product version $Version"
@@ -19562,6 +19612,42 @@ If ($Install -eq "1") {
         # Stop, if no new version is available
         Else {
             Write-Host -ForegroundColor Cyan "No update available for $Product"
+            # A current Workspace app may still be missing the Teams VDI plugin.
+            # The plugin downloads and manages the Microsoft SlimCore media engine.
+            $CWATeamsPluginPaths = @(
+                (Join-Path ${env:ProgramFiles(x86)} 'Citrix\ICA Client\MsTeamsPluginCitrix.dll'),
+                (Join-Path $env:ProgramFiles 'Citrix\ICA Client\MsTeamsPluginCitrix.dll')
+            )
+            $CWATeamsPluginInstalled = $false
+            foreach ($CWATeamsPluginPath in $CWATeamsPluginPaths) {
+                if (Test-Path -LiteralPath $CWATeamsPluginPath -PathType Leaf) { $CWATeamsPluginInstalled = $true; break }
+            }
+            If (!$CWATeamsPluginInstalled) {
+                $CWAInstallerPath = Join-Path "$PSScriptRoot\Citrix\$Product" $CWAInstaller
+                Write-Host "Microsoft Teams VDI plugin is missing; installing it for SlimCore support."
+                If ($WhatIf -eq '0') {
+                    Try {
+                        If (!(Test-Path -LiteralPath $CWAInstallerPath -PathType Leaf)) {
+                            throw "Citrix Workspace installer not found: $CWAInstallerPath"
+                        }
+                        $pluginInstall = Start-Process -FilePath $CWAInstallerPath -ArgumentList @('/InstallMSTeamsPlugin=Y','/silent') -PassThru -Wait -ErrorAction Stop
+                        $CWATeamsPluginInstalled = $false
+                        foreach ($CWATeamsPluginPath in $CWATeamsPluginPaths) {
+                            if (Test-Path -LiteralPath $CWATeamsPluginPath -PathType Leaf) { $CWATeamsPluginInstalled = $true; break }
+                        }
+                        If (!$CWATeamsPluginInstalled) { throw "Installer exited with code $($pluginInstall.ExitCode), but MsTeamsPluginCitrix.dll was not found." }
+                        Write-Host -ForegroundColor Green "Microsoft Teams VDI plugin installed; SlimCore optimization is available when the VDA and Teams prerequisites are met."
+                        DS_WriteLog "I" "Microsoft Teams VDI plugin installed for SlimCore support." $LogFile
+                    } Catch {
+                        Write-Host -ForegroundColor Red "Error installing Microsoft Teams VDI plugin (SlimCore support): $($_.Exception.Message)"
+                        DS_WriteLog "E" "Error installing Microsoft Teams VDI plugin (SlimCore support): $($_.Exception.Message)" $LogFile
+                    }
+                } else {
+                    Write-Host -ForegroundColor Yellow "WhatIf: Would install Microsoft Teams VDI plugin for SlimCore support."
+                }
+            } else {
+                Write-Host -ForegroundColor Green "Microsoft Teams VDI plugin already installed."
+            }
             Write-Output ""
         }
         If ($CleanUp -eq '1') {
@@ -20092,26 +20178,49 @@ If ($Install -eq "1") {
             $FoxitPDFEditorV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Foxit PDF Editor"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
         }
         $FoxitPDFEditorLog = "$LogTemp\FoxitPDFEditor.log"
-        $FoxitPDFEditorInstaller = "FoxitPDFEditor-Setup-" + "$FoxitPDFEditorLanguageClear" + ".msi"
-        $InstallMSI = "$PSScriptRoot\$Product\$FoxitPDFEditorInstaller"
+        $FoxitPDFEditorInstallerPattern = "FoxitPDFEditor-Setup-" + "$FoxitPDFEditorLanguageClear" + ".*"
+        $FoxitPDFEditorInstallerFile = Get-ChildItem -LiteralPath "$PSScriptRoot\$Product" -Filter $FoxitPDFEditorInstallerPattern -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @(".msi", ".exe") } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $FoxitPDFEditorInstallerPath = $FoxitPDFEditorInstallerFile.FullName
+        $FoxitPDFEditorInstallerType = ""
+        If ($FoxitPDFEditorInstallerFile) { $FoxitPDFEditorInstallerType = $FoxitPDFEditorInstallerFile.Extension.TrimStart('.').ToLowerInvariant() }
         Write-Host -ForegroundColor Magenta "Install $Product $FoxitPDFEditorLanguageClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $FoxitPDFEditorV"
-        If ($FoxitPDFEditorV -lt $Version) {
-            $Arguments = @(
-                "/i"
-                "`"$InstallMSI`""
-                "/quiet"
-                "/L*V $FoxitPDFEditorLog"
-                "/NORESTART"
-                "AUTO_UPDATE=0 LAUNCHCHECKDEFAULT=0 DESKTOP_SHORTCUT=0"
-            )
+        If (!$FoxitPDFEditorInstallerFile -and $FoxitPDFEditorV -lt $Version) {
+            Write-Host -ForegroundColor Red "No Foxit PDF Editor MSI or EXE installer was found for $FoxitPDFEditorLanguageClear. Download the package before installing."
+            DS_WriteLog "E" "No Foxit PDF Editor installer found for $FoxitPDFEditorLanguageClear" $LogFile
+        }
+        ElseIf ($FoxitPDFEditorV -lt $Version) {
+            If ($FoxitPDFEditorInstallerType -eq "msi") {
+                $Arguments = @(
+                    "/i"
+                    "`"$FoxitPDFEditorInstallerPath`""
+                    "/quiet"
+                    "/L*V $FoxitPDFEditorLog"
+                    "/NORESTART"
+                    "AUTO_UPDATE=0 LAUNCHCHECKDEFAULT=0 DESKTOP_SHORTCUT=0"
+                )
+            }
+            else {
+                $FoxitLanguageCode = @{
+                    Danish = "da-DK"; Dutch = "nl"; English = "en"; Finnish = "fi-FI"; French = "fr";
+                    German = "de"; Italian = "it"; Norwegian = "nb-NO"; Polish = "pl"; Portuguese = "pt";
+                    Russian = "ru"; Spanish = "es"; Swedish = "sv-SE"
+                }[$FoxitPDFEditorLanguageClear]
+                $Arguments = @("/quiet", "/norestart", "/lang", $FoxitLanguageCode, "/log", "`"$FoxitPDFEditorLog`"", "/noshortcut", "AUTO_UPDATE=0", "LAUNCHCHECKDEFAULT=0")
+            }
             DS_WriteLog "I" "Install $Product $FoxitPDFEditorLanguageClear" $LogFile
             Write-Host -ForegroundColor Green "Update available"
             Try {
                 Write-Host "Starting install of $Product $FoxitPDFEditorLanguageClear version $Version"
                 If ($WhatIf -eq '0') {
-                    Install-MSI $InstallMSI $Arguments
+                    If ($FoxitPDFEditorInstallerType -eq "msi") {
+                        Install-MSI $FoxitPDFEditorInstallerPath $Arguments
+                    }
+                    else {
+                        $FoxitInstallProcess = Start-Process -FilePath $FoxitPDFEditorInstallerPath -ArgumentList $Arguments -Wait -PassThru
+                        If ($FoxitInstallProcess.ExitCode -notin @(0, 3010)) { throw "Foxit PDF Editor EXE installer returned exit code $($FoxitInstallProcess.ExitCode)." }
+                    }
                 }
                 Get-Content $FoxitPDFEditorLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
                 Remove-Item $FoxitPDFEditorLog -ErrorAction SilentlyContinue
@@ -22832,31 +22941,27 @@ If ($Install -eq "1") {
     If ($MSSQLServerManagementStudio -eq 1) {
         $Product = "Microsoft SQL Server Management Studio"
         # Check, if a new version is available
-        $VersionPath = "$PSScriptRoot\$Product\Version_" + "$MSSQLServerManagementStudioLanguageClear" + ".txt"
+        $VersionPath = "$PSScriptRoot\$Product\Version.txt"
         $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
         If (!($Version)) {
             $Version = $MSSQLServerManagementStudioD.Version
         }
-        If ($Version) {
-            $VersionSplit = $Version.split(".")
-            $VersionSplit2 = $VersionSplit[2].Substring(0,3)
-            $Version = $VersionSplit[0] + "." + $VersionSplit[1] + "." + $VersionSplit2
-        }
+        $Version = [regex]::Match([string]$Version, '\d+(?:\.\d+){1,3}').Value
         $MSSQLServerManagementStudioV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*SQL Server Management Studio*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
         If (!$MSSQLServerManagementStudioV) {
             $MSSQLServerManagementStudioV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*SQL Server Management Studio*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
         }
-        If ($MSSQLServerManagementStudioV) {
-            $MSSQLServerManagementStudioVSplit = $MSSQLServerManagementStudioV.split(".")
-            $MSSQLServerManagementStudioVSplit2 = $MSSQLServerManagementStudioVSplit[2].Substring(0,3)
-            $MSSQLServerManagementStudioV = $MSSQLServerManagementStudioVSplit[0] + "." + $MSSQLServerManagementStudioVSplit[1] + "." + $MSSQLServerManagementStudioVSplit2
-        }
-        $MSSQLServerManagementStudioInstaller = "SSMS-Setup_" + "$MSSQLServerManagementStudioLanguageClear" + ".exe"
-        Write-Host -ForegroundColor Magenta "Install $Product $MSSQLServerManagementStudioLanguageClear"
+        $MSSQLServerManagementStudioV = [regex]::Match([string]$MSSQLServerManagementStudioV, '\d+(?:\.\d+){1,3}').Value
+        $MSSQLServerManagementStudioInstaller = "SSMS-Setup.exe"
+        Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $MSSQLServerManagementStudioV"
-        If ($MSSQLServerManagementStudioV -ne $Version) {
-            DS_WriteLog "I" "Install $Product $MSSQLServerManagementStudioLanguageClear" $LogFile
+        If (-not $Version -or $Version -notmatch '^\d+(?:\.\d+){1,3}$') {
+            Write-Host -ForegroundColor Red "Could not resolve valid version for $Product; skipping installation."
+            DS_WriteLog "E" "Could not resolve valid version for $Product; installation skipped." $LogFile
+        }
+        ElseIf (-not $MSSQLServerManagementStudioV -or ([version]$MSSQLServerManagementStudioV -lt [version]$Version)) {
+            DS_WriteLog "I" "Install $Product" $LogFile
             Write-Host -ForegroundColor Green "Update available"
             $Options = @(
                 "/install"
@@ -22864,18 +22969,18 @@ If ($Install -eq "1") {
                 "/norestart"
             )
             Try {
-                Write-Host "Starting install of $Product $MSSQLServerManagementStudioLanguageClear version $Version"
+                Write-Host "Starting install of $Product version $Version"
                 If ($WhatIf -eq '0') {
                     $inst = Start-Process -FilePath "$PSScriptRoot\$Product\$MSSQLServerManagementStudioInstaller" -ArgumentList $Options -PassThru -ErrorAction Stop
                 }
                 else{
                     Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                    DS_WriteLog "I" "Installation $Product $MSSQLServerManagementStudioLanguageClear finished!" $LogFile
+                    DS_WriteLog "I" "Installation $Product finished!" $LogFile
                 }
                 If ($inst) {
                     Wait-Process -InputObject $inst
                     Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                    DS_WriteLog "I" "Installation $Product $MSSQLServerManagementStudioLanguageClear finished!" $LogFile
+                    DS_WriteLog "I" "Installation $Product finished!" $LogFile
                 }
                 If ($WhatIf -eq '0') {
                     If ($CleanUpStartMenu) {
@@ -22883,8 +22988,8 @@ If ($Install -eq "1") {
                     }
                 }
             } Catch {
-                Write-Host -ForegroundColor Red "Error installing $Product $MSSQLServerManagementStudioLanguageClear (Error: $($Error[0]))"
-                DS_WriteLog "E" "Error installing $Product $MSSQLServerManagementStudioLanguageClear (Error: $($Error[0]))" $LogFile
+                Write-Host -ForegroundColor Red "Error installing $Product (Error: $($Error[0]))"
+                DS_WriteLog "E" "Error installing $Product (Error: $($Error[0]))" $LogFile
             }
             DS_WriteLog "-" "" $LogFile
             Write-Output ""
@@ -23075,97 +23180,11 @@ If ($Install -eq "1") {
             }
         }
         If ($MSTeamsInstallerClear -eq 'User Based') {
-            $Product = "Microsoft Teams User Based"
-            # Check, if a new version is available
-            $VersionPath = "$PSScriptRoot\$Product\Version_" + "$MSTeamsArchitectureClear" + "_$MSTeamsRingClear" + ".txt"
-            $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
-            If (!($Version)) {
-                $Version = $TeamsD.Version
+            If (-not $script:NeverRedTeams1UnsupportedNoticeShown) {
+                Write-Host -ForegroundColor Yellow "Microsoft Teams Classic (Teams 1 / User Based) is no longer supported or available. Use Microsoft Teams 2 instead; skipping."
+                $script:NeverRedTeams1UnsupportedNoticeShown = $true
             }
-            If ($Version) {
-                $TeamsSplit = $Version.split(".")
-                $TeamsStrings = ([regex]::Matches($Version, "\." )).count
-                $TeamsStringLast = ([regex]::Matches($TeamsSplit[$TeamsStrings], "." )).count
-                If ($TeamsStringLast -lt "5") {
-                    $TeamsSplit[$TeamsStrings] = "0" + $TeamsSplit[$TeamsStrings]
-                }
-                $Version = $TeamsSplit[0] + "." + $TeamsSplit[1] + "." + $TeamsSplit[2] + "." + $TeamsSplit[3]
-            }
-            If (Test-Path -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\") {
-                $Teams = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Microsoft Teams*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            }
-            If (!$Teams) {
-                If (Test-Path -Path "HKCU:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\") {
-                    $Teams = (Get-ItemProperty HKCU:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Microsoft Teams*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-            }
-            If ($Teams) {
-                $TeamsSplit = $Teams.split(".")
-                $TeamsStrings = ([regex]::Matches($Teams, "\." )).count
-                $TeamsStringLast = ([regex]::Matches($TeamsSplit[$TeamsStrings], "." )).count
-                If ($TeamsStringLast -lt "5") {
-                    $TeamsSplit[$TeamsStrings] = "0" + $TeamsSplit[$TeamsStrings]
-                }
-                $Teams = $TeamsSplit[0] + "." + $TeamsSplit[1] + "." + $TeamsSplit[2] + "." + $TeamsSplit[3]
-            }
-            $TeamsInstaller = "Teams_" + "$MSTeamsArchitectureClear" + "_$MSTeamsRingClear" + ".exe"
-            $TeamsProcess = "Teams_" + "$MSTeamsArchitectureClear" + "_$MSTeamsRingClear"
-            Write-Host -ForegroundColor Magenta "Install $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear"
-            Write-Host "Download Version: $Version"
-            Write-Host "Current Version:  $Teams"
-            If ($Teams -lt $Version) {
-                DS_WriteLog "I" "Install $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear" $LogFile
-                Write-Host -ForegroundColor Green "Update available"
-                $Options = @(
-                    "/s"
-                )
-                Try {
-                    Write-Host "Starting install of $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear version $Version"
-                    If ($WhatIf -eq '0') {
-                        $null = Start-Process -FilePath "$PSScriptRoot\$Product\$TeamsInstaller" -ArgumentList $Options -PassThru -NoNewWindow
-                        while (Get-Process -Name $TeamsProcess -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 10 }
-                    }
-                    Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
-                    DS_WriteLog "I" "Installation $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear finished!" $LogFile
-                    If ($WhatIf -eq '0') {
-                        If (Test-Path "$Desktop\Microsoft Teams.lnk") {Remove-Item -Path "$Desktop\Microsoft Teams.lnk" -Force}
-                        If ($CleanUpStartMenu) {
-                            If (Test-Path -Path "$env:USERPROFILE\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Microsoft Teams.lnk") {Remove-Item -Path "$env:USERPROFILE\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Microsoft Teams.lnk" -Force}
-                        }
-                    }
-                } Catch {
-                    DS_WriteLog "E" "Error installing $Product $MSTeamsRingClear ring $MSTeamsArchitectureClear (Error: $($Error[0]))" $LogFile
-                }
-                Try {
-                    Write-Host "Customize $Product"
-                    If ($MSTeamsNoAutoStart -eq 1) {
-                        #Prevents MS Teams from starting at logon, better do this with WEM or similar
-                        Write-Host "Customize $Product Autorun"
-                        If ($WhatIf -eq '0') {
-                             
-                        }
-                        Write-Host -ForegroundColor Green "Customize $Product Autorun finished!"
-                    }
-                } Catch {
-                    Write-Host -ForegroundColor Red "Error when customizing $Product (Error: $($Error[0]))"
-                    DS_WriteLog "E" "Error when customizing $Product (Error: $($Error[0]))" $LogFile
-                }
-                DS_WriteLog "-" "" $LogFile
-                Write-Output ""
-            }
-            # Stop, if no new version is available
-            Else {
-                Write-Host -ForegroundColor Cyan "No update available for $Product"
-                Write-Output ""
-            }
-            If ($CleanUp -eq '1') {
-                If ($WhatIf -eq '0') {
-                    Remove-Item "$PSScriptRoot\$Product\*" -Recurse
-                }
-                Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
-                DS_WriteLog "-" "" $LogFile
-                Write-Output ""
-            }
+            Write-Output ""
         }
     }
 
