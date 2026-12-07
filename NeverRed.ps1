@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.28
+  Version:          2.11.29
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-07        Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Preserve FSLogix installers in the extracted release folder / Capture Office Deployment Tool exit codes directly and suppress process-object output / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
+  2026-12-07        Center console banner and add ASCII Deyda mark / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
@@ -693,6 +693,36 @@ Function Get-OfficePayloadInfo {
 }
 
 
+Function Assert-ADMXFolder {
+    Param (
+        [Parameter(Mandatory=$true)][string]$DestinationFolder,
+        [Parameter(Mandatory=$true)][string[]]$RequiredFiles
+    )
+
+    if (-not (Test-Path -LiteralPath $DestinationFolder -PathType Container)) {
+        throw "ADMX destination folder was not created: $DestinationFolder"
+    }
+    $missingFiles = @()
+    foreach ($relativeFile in $RequiredFiles) {
+        $requiredPath = Join-Path $DestinationFolder $relativeFile
+        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+            $missingFiles += $relativeFile
+            continue
+        }
+        if ((Get-Item -LiteralPath $requiredPath -ErrorAction Stop).Length -le 0) {
+            $missingFiles += "$relativeFile (empty)"
+        }
+    }
+    $admxFiles = @(Get-ChildItem -LiteralPath $DestinationFolder -Filter '*.admx' -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+    $admlFiles = @(Get-ChildItem -LiteralPath $DestinationFolder -Filter '*.adml' -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+    if ($missingFiles.Count -gt 0 -or $admxFiles.Count -eq 0 -or $admlFiles.Count -eq 0) {
+        $details = if ($missingFiles.Count -gt 0) { "Missing required files: $($missingFiles -join ', ')." } else { '' }
+        if ($admxFiles.Count -eq 0) { $details += ' No non-empty ADMX files were copied.' }
+        if ($admlFiles.Count -eq 0) { $details += ' No non-empty ADML language files were copied.' }
+        throw "ADMX copy validation failed in '$DestinationFolder'.$details"
+    }
+    Write-Host ("ADMX files verified in {0}: {1} ADMX / {2} ADML." -f $DestinationFolder,$admxFiles.Count,$admlFiles.Count)
+}
 Function Get-Microsoft365AppsInstalledVersion {
     $configuration = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -ErrorAction SilentlyContinue
     if ($configuration -and [string]$configuration.ProductReleaseIds -match 'O365') {
@@ -1309,7 +1339,7 @@ Function Get-WorkspaceAppCurrent() {
     }
 }
 
-# Function Microsoft FSlogix Stable (Preferred by Deyda) Download
+# Function Microsoft FSLogix channel download
 #========================================================================================================================================
 Function Get-MSFSLogix() {
     [OutputType([System.Management.Automation.PSObject])]
@@ -4773,7 +4803,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.28"
+$eVersion = "2.11.29"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -4875,16 +4905,29 @@ catch {
     # Use a fixed-width banner when the script runs without an interactive console.
 }
 $BannerRows = @(
-    "NeverRed - Update your Software, the lazy way",
-    "Manuel Winkel - Deyda Consulting GmbH (www.deyda.net)",
+    '                            /\',
+    '                  __________/  \______',
+    '         ________/                   \________>',
+    '                  \________        /',
+    '                           \______/',
+    '                             / / /',
+    'NeverRed - Update your Software, the lazy way',
+    'Manuel Winkel - Deyda Consulting GmbH (www.deyda.net)',
     "Version $eVersion"
 )
+$BannerRowIndex = 0
 foreach ($BannerRow in $BannerRows) {
-    $BannerText = ("  " + $BannerRow).PadRight($BannerWidth)
-    Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor Yellow
+    $BannerLeft = [int][Math]::Max(0,[Math]::Floor(($BannerWidth - $BannerRow.Length) / 2))
+    $BannerText = ((' ' * $BannerLeft) + $BannerRow).PadRight($BannerWidth)
+    if ($BannerRowIndex -lt 6) {
+        $BannerColor = if (($BannerRowIndex % 2) -eq 0) { 'Magenta' } else { 'Green' }
+        Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor $BannerColor
+    } else {
+        Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor White
+    }
+    $BannerRowIndex++
 }
-$host.ui.RawUI.WindowTitle ="NeverRed - Update your Software, the lazy way - Manuel Winkel (www.deyda.net) - Version $eVersion  "
-
+$host.ui.RawUI.WindowTitle = "NeverRed - Update your Software, the lazy way - Manuel Winkel (www.deyda.net) - Version $eVersion  "
 If (Test-Path "$PSScriptRoot\update.ps1" -PathType leaf) {
     Remove-Item -Path "$PSScriptRoot\Update.ps1" -Force
     Remove-Item -Path "$PSScriptRoot\Rename.ps1" -Force
@@ -5404,7 +5447,7 @@ $inputXML = @"
                     <ComboBox x:Name="Box_MSFSlogix" HorizontalAlignment="Left" Margin="214,105,0,0" VerticalAlignment="Top" SelectedIndex="1" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="Preview"/>
                         <ListBoxItem Content="Production"/>
-                        <ListBoxItem Content="Stable (Preferred by Deyda)"/>
+                        
                     </ComboBox>
                     <CheckBox x:Name="Checkbox_MSOffice" Content="Microsoft Office" HorizontalAlignment="Left" Margin="12,130,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
                     <ComboBox x:Name="Box_MSOffice" HorizontalAlignment="Left" Margin="214,126,0,0" VerticalAlignment="Top" SelectedIndex="1" Grid.Column="1" Grid.Row="1">
@@ -6363,7 +6406,11 @@ $inputXML = @"
     # Read LastSetting.txt or -GUIFile Parameter file to get the settings of the last session. (AddScript)
     If (!$GUIfile) {$GUIfile = "LastSetting.txt"}
     If (Test-Path "$PSScriptRoot\$GUIfile" -PathType leaf) {
-        $LastSetting = Get-Content "$PSScriptRoot\$GUIfile"
+                $LastSetting = Get-Content "$PSScriptRoot\$GUIfile"
+        if ($LastSetting.Count -gt 66 -and [string]$LastSetting[66] -eq '2') {
+            $LastSetting[66] = '1'
+            Set-Content -LiteralPath "$PSScriptRoot\$GUIfile" -Value $LastSetting -Encoding UTF8 -ErrorAction Stop
+        }
         $WPFBox_Language.SelectedIndex = $LastSetting[0] -as [int]
         $WPFBox_Architecture.SelectedIndex = $LastSetting[1] -as [int]
         $WPFBox_CitrixWorkspaceApp.SelectedIndex = $LastSetting[2] -as [int]
@@ -8647,7 +8694,11 @@ $Date = $Date = Get-Date -UFormat "%m.%d.%Y"
 If ($ESfile) {
     # Read ESfile Parameter to get the settings. (AddScript)
     If (Test-Path "$ESfile" -PathType leaf) {
-        $FileSetting = Get-Content "$ESfile"
+                $FileSetting = Get-Content "$ESfile"
+        if ($FileSetting.Count -gt 66 -and [string]$FileSetting[66] -eq '2') {
+            $FileSetting[66] = '1'
+            Set-Content -LiteralPath $ESfile -Value $FileSetting -Encoding UTF8 -ErrorAction Stop
+        }
         $Language = $FileSetting[0] -as [int]
         $Architecture = $FileSetting[1] -as [int]
         $CitrixWorkspaceAppRelease = $FileSetting[2] -as [int]
@@ -9800,7 +9851,7 @@ Else {
 Switch ($MSFSLogixChannel) {
     0 { $MSFSLogixChannelClear = 'Preview'}
     1 { $MSFSLogixChannelClear = 'Production'}
-    2 { $MSFSLogixChannelClear = 'Stable'}
+    2 { $MSFSLogixChannelClear = 'Production'}
 }
 
 If ($MSOffice_Architecture -ne "") {
@@ -11556,6 +11607,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$PSScriptRoot\$Product\AcrobatDC.adm" -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\en-US" -Recurse -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('AcrobatDC.admx','en-US\AcrobatDC.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
             Write-Output ""
         }
@@ -11643,6 +11695,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Move-Item -Path "$PSScriptRoot\$Product\en-US\AcrobatReaderDC.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\en-US" -Force -Recurse
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('AcrobatReaderDC.admx','en-US\AcrobatReaderDC.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
             Write-Output ""
         }
@@ -12584,6 +12637,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Move-Item -Path "$PSScriptRoot\Citrix\$Product\$CWASubFolderPath\zh-CN\CitrixBase.adml" -Destination "$PSScriptRoot\_ADMX\$Product\zh-CN" -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\Citrix\$Product\$CWAPath" -Force -Recurse -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('CitrixBase.admx','receiver.admx','en-US\CitrixBase.adml','en-US\receiver.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $Version finished!"
             Write-Output ""
         }
@@ -12877,6 +12931,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$PSScriptRoot\$Product\dtpolicydefinitions-$Version.zip" -Force
                 Remove-Item -Path "$PSScriptRoot\$Product\_ADMX" -Force -Recurse
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('deviceTRUST.admx','en-US\deviceTRUST.adml') }
             Write-Host -ForegroundColor Green "Copy of the new ADMX files version $Version finished!"
             Write-Output ""
         }
@@ -13414,6 +13469,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$PSScriptRoot\$Product\VERSION" -Force -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\windows" -Force -Recurse -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('google.admx','chrome.admx','en-US\google.adml','en-US\chrome.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
             Write-Output ""
         }
@@ -14256,6 +14312,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$InstallDir" -Force
                 Remove-Item -Path "$env:TEMP\admx" -Force -Recurse
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('office16.admx') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $Version finished!"
             Write-Output ""
         }
@@ -14680,6 +14737,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Move-Item -Path "$PSScriptRoot\$Product\windows\admx\zh-CN\msedgewebview2.adml" -Destination "$PSScriptRoot\_ADMX\$Product\zh-CN" -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\windows" -Force -Recurse -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('msedge.admx','msedgeupdate.admx','msedgewebview2.admx','en-US\msedge.adml','en-US\msedgeupdate.adml','en-US\msedgewebview2.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $NewVersion finished!"
             Write-Output ""
         }
@@ -14830,38 +14888,42 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 }
                 Remove-Item "$PSScriptRoot\$Product\$MSFSLogixChannelClear\*" -Recurse
                 Start-Transcript $LogPS | Out-Null
-                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
                 $FolderPath = "FSLogix_Apps_" + $Version
             }
             Write-Host "Starting download of $Product $MSFSLogixChannelClear release $MSFSLogixArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
                 Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\$MSFSLogixChannelClear\" + ($Source))
                 expand-archive -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -DestinationPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
-                $FSLogixExtractedFolder = Get-ChildItem -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Directory -Recurse -ErrorAction Stop | Where-Object { $_.Name -like "FSLogix_Apps_*" } | Select-Object -First 1
-                if (-not $FSLogixExtractedFolder) {
-                    throw "The downloaded FSLogix archive did not contain the expected FSLogix_Apps_* folder. Installer files were kept for troubleshooting."
-                }
-                $FolderPath = $FSLogixExtractedFolder.Name
                 $FSLogixArchitectureFolder = if ($MSFSLogixArchitectureClear -eq 'x86') { 'Win32' } else { 'x64' }
-                $FSLogixReleaseFolder = Get-ChildItem -LiteralPath $FSLogixExtractedFolder.FullName -Directory -Recurse -ErrorAction Stop | Where-Object { $_.Name -eq 'Release' -and $_.Parent.Name -eq $FSLogixArchitectureFolder } | Select-Object -First 1
+                $FSLogixReleaseFolder = Get-ChildItem -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Directory -Recurse -ErrorAction Stop | Where-Object { $_.Name -eq 'Release' -and $_.Parent.Name -eq $FSLogixArchitectureFolder } | Select-Object -First 1
                 if (-not $FSLogixReleaseFolder) {
-                    throw "Could not find the FSLogix $FSLogixArchitectureFolder Release folder under '$($FSLogixExtractedFolder.FullName)'. Installer files were kept for troubleshooting."
+                    throw "Could not find FSLogix $FSLogixArchitectureFolder\Release under the selected channel. The extracted files were kept for troubleshooting."
                 }
+                $FSLogixArchitectureFolderPath = $FSLogixReleaseFolder.Parent.FullName
                 $FSLogixExpectedInstallers = @('FSLogixAppsSetup.exe','FSLogixAppsRuleEditorSetup.exe')
                 foreach ($FSLogixExpectedInstaller in $FSLogixExpectedInstallers) {
                     if (-not (Test-Path -LiteralPath (Join-Path $FSLogixReleaseFolder.FullName $FSLogixExpectedInstaller) -PathType Leaf)) {
                         throw "Expected FSLogix installer '$FSLogixExpectedInstaller' is missing from '$($FSLogixReleaseFolder.FullName)'. Installer files were kept for troubleshooting."
                     }
                 }
-                Get-ChildItem -LiteralPath $FSLogixReleaseFolder.FullName -File -ErrorAction Stop | Copy-Item -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
+                $FSLogixAdmxSource = Get-ChildItem -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Filter 'fslogix.admx' -File -Recurse -ErrorAction Stop | Select-Object -First 1
+                $FSLogixAdmlSource = Get-ChildItem -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Filter 'fslogix.adml' -File -Recurse -ErrorAction Stop | Where-Object { $_.Directory.Name -eq 'en-US' } | Select-Object -First 1
+                if (-not $FSLogixAdmxSource -or -not $FSLogixAdmlSource) {
+                    throw "FSLogix policy templates fslogix.admx and en-US\fslogix.adml were not found in the extracted archive. Files were kept for troubleshooting."
+                }
+                Copy-Item -LiteralPath $FSLogixAdmxSource.FullName -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear\fslogix.admx" -Force -ErrorAction Stop
+                Copy-Item -LiteralPath $FSLogixAdmlSource.FullName -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear\fslogix.adml" -Force -ErrorAction Stop
                 foreach ($FSLogixExpectedInstaller in $FSLogixExpectedInstallers) {
+                    Copy-Item -LiteralPath (Join-Path $FSLogixReleaseFolder.FullName $FSLogixExpectedInstaller) -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
                     if (-not (Test-Path -LiteralPath (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" $FSLogixExpectedInstaller) -PathType Leaf)) {
-                        throw "FSLogix installer '$FSLogixExpectedInstaller' was not staged in '$PSScriptRoot\$Product\$MSFSLogixChannelClear'. The release archive was kept for troubleshooting."
+                        throw "FSLogix installer '$FSLogixExpectedInstaller' was not copied to the $MSFSLogixChannelClear root. The source folder was kept."
                     }
                 }
-                Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'FSLogixAppsSetup.exe')
+                Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'FSLogixAppsSetup.exe')
                 Remove-Item -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -Force -ErrorAction SilentlyContinue
-                Write-Host "Kept extracted FSLogix installers in $($FSLogixExtractedFolder.FullName)"
+                Remove-Item -LiteralPath $FSLogixArchitectureFolderPath -Force -Recurse -ErrorAction Stop
+                Write-Host "FSLogix installers copied to $PSScriptRoot\$Product\$MSFSLogixChannelClear; removed extracted $FSLogixArchitectureFolder folder."
+                Write-Host "FSLogix version file: $VersionPath"
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -14882,6 +14944,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\README.txt" -Force -Recurse
                 # Keep the extracted archive folder and its installer files for install and troubleshooting.
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('fslogix.admx','en-US\fslogix.adml') }
             Write-Host -ForegroundColor Green "Copy of the new ADMX files version $Version finished!"
             Write-Output ""
         }
@@ -15072,6 +15135,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$InstallDir" -Force
                 Remove-Item -Path "$env:TEMP\admx" -Force -Recurse
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('office16.admx') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $Version finished!"
             Write-Output ""
         }
@@ -16093,6 +16157,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Remove-Item -Path "$PSScriptRoot\$Product\LICENSE" -Force -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\windows" -Force -Recurse -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('firefox.admx','mozilla.admx','en-US\firefox.adml','en-US\mozilla.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
             Write-Output ""
         }
@@ -16209,6 +16274,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Move-Item -Path "$PSScriptRoot\$Product\policy-templates-master\templates\central\windows\zh-CN\mozilla.adml" -Destination "$PSScriptRoot\_ADMX\$Product\zh-CN" -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\policy-templates-master" -Force -Recurse -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('thunderbird.admx','mozilla.admx','en-US\thunderbird.adml','en-US\mozilla.adml') }
             Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
             Write-Output ""
         }
@@ -18160,6 +18226,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                         Move-Item -Path "$PSScriptRoot\$Product\$FolderP\en-US\ZoomMeetings_HKLM.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction SilentlyContinue
                         Remove-Item -Path "$PSScriptRoot\$Product\$FolderP" -Force -Recurse -ErrorAction SilentlyContinue
                     }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('ZoomMeetings_HKCU.admx','ZoomMeetings_HKLM.admx','ZoomMeetingsGlobalPolicy.reg','en-US\ZoomMeetings_HKCU.adml','en-US\ZoomMeetings_HKLM.adml') }
                     Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
                     Write-Output ""
                 }
@@ -18238,6 +18305,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                         Move-Item -Path "$PSScriptRoot\$Product\$FolderP\en-US\ZoomMeetings_HKLM.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction SilentlyContinue
                         Remove-Item -Path "$PSScriptRoot\$Product\$FolderP" -Force -Recurse -ErrorAction SilentlyContinue
                     }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('ZoomMeetings_HKCU.admx','ZoomMeetings_HKLM.admx','ZoomMeetingsGlobalPolicy.reg','en-US\ZoomMeetings_HKCU.adml','en-US\ZoomMeetings_HKLM.adml') }
                     Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
                     Write-Output ""
                 }
@@ -19067,6 +19135,7 @@ If ($Install -eq "1") {
                 }
                 Move-Item -Path "$BISFInstallFolder\en-US\BaseImageScriptFramework.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('BaseImageScriptFramework.admx','en-US\BaseImageScriptFramework.adml') }
             Write-Host -ForegroundColor Green "Copy of the new ADMX files version $Version finished!"
             Write-Output ""
         }
@@ -22732,6 +22801,7 @@ If ($Install -eq "1") {
                 }
                 Move-Item -Path "$sourceadmx\zh-CN\OneDrive.adml" -Destination "$PSScriptRoot\_ADMX\$Product\zh-CN" -ErrorAction SilentlyContinue
             }
+            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('OneDrive.admx','en-US\OneDrive.adml','de-DE\OneDrive.adml') }
             Write-Host -ForegroundColor Green "Copy of the new ADMX files version $Version finished!"
             Write-Output ""
         }
