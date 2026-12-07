@@ -8,12 +8,14 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.38
+  Version:          2.11.44
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-07        Prevent self-update loop by validating GitHub header/runtime version and downloaded/installed files / Replace paper-plane approximation with centered ASCII DEYDA CONSULTING wordmark / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Simplify centered DEYDA CONSULTING console wordmark / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Color DEYDA CONSULTING ASCII wordmark Magenta
+  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Set script version to 2.11.43
+ / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Set script version to 2.11.44
+  2026-12-07        Prevent self-update loop by validating GitHub header/runtime version and downloaded/installed files / Replace paper-plane approximation with centered ASCII DEYDA CONSULTING wordmark / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Simplify centered DEYDA CONSULTING console wordmark / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Color DEYDA CONSULTING ASCII wordmark Magenta / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation / Remove DEYDA CONSULTING wordmark from console banner
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
@@ -434,6 +436,164 @@ Function Install-MSI {
     DS_WriteLog 'I' "Installation $Product finished (exit code $($process.ExitCode))." $LogFile
 }
 
+# Normalize Adobe's file version (for example 26.3.22182.0) to Evergreen's 26.003.22182 format.
+Function ConvertTo-AdobeProVersionString {
+    [CmdletBinding()]
+    Param ([Parameter(Mandatory=$true)][string]$Version)
+
+    $VersionMatch = [regex]::Match($Version, '(\d+)\.(\d+)\.(\d+)')
+    if (-not $VersionMatch.Success) { return $null }
+    $Major = $VersionMatch.Groups[1].Value
+    $Minor = $VersionMatch.Groups[2].Value.PadLeft(3,'0')
+    $Build = $VersionMatch.Groups[3].Value
+    return "$Major.$Minor.$Build"
+}
+
+# Resolve the installed Acrobat version for the selected architecture.
+Function Get-AdobeProInstalledVersion {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)]
+        [ValidateSet('x86','x64')]
+        [string]$Architecture
+    )
+
+    $ProgramFilesRoot = if ($Architecture -eq 'x64') { $env:ProgramFiles } else { [Environment]::GetEnvironmentVariable('ProgramFiles(x86)') }
+    $ProgramFilesPrefix = $ProgramFilesRoot.TrimEnd('\') + '\'
+    $AcrobatExe = Join-Path $ProgramFilesRoot 'Adobe\Acrobat DC\Acrobat\Acrobat.exe'
+    if (Test-Path -LiteralPath $AcrobatExe -PathType Leaf) {
+        $FileVersion = [string](Get-Item -LiteralPath $AcrobatExe).VersionInfo.ProductVersion
+        $NormalizedFileVersion = ConvertTo-AdobeProVersionString -Version $FileVersion
+        if ($NormalizedFileVersion) { return $NormalizedFileVersion }
+    }
+
+    $UninstallPaths = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    $KnownNames = if ($Architecture -eq 'x64') { @('Adobe Acrobat (64-bit)','Adobe Acrobat DC (64-bit)') } else { @('Adobe Acrobat DC','Adobe Acrobat (32-bit)') }
+    $Entries = foreach ($UninstallPath in $UninstallPaths) {
+        Get-ItemProperty -Path $UninstallPath -ErrorAction SilentlyContinue
+    }
+    $Candidates = @($Entries | Where-Object {
+        $_.DisplayName -like 'Adobe Acrobat*' -and (
+            $_.DisplayName -in $KnownNames -or
+            ($_.InstallLocation -and ([string]$_.InstallLocation).StartsWith($ProgramFilesPrefix, [System.StringComparison]::OrdinalIgnoreCase))
+        )
+    })
+    $VersionCandidates = foreach ($Entry in $Candidates) {
+        $NormalizedVersion = ConvertTo-AdobeProVersionString -Version ([string]$Entry.DisplayVersion)
+        if ($NormalizedVersion) {
+            try { [pscustomobject]@{ Text = $NormalizedVersion; Version = [version]$NormalizedVersion } } catch {}
+        }
+    }
+    $BestVersion = $VersionCandidates | Sort-Object Version -Descending | Select-Object -First 1
+    if ($BestVersion) { return $BestVersion.Text }
+    return $null
+}
+
+# Extract large Adobe ZIPs with Windows tar when available; Expand-Archive has a 2 GB API limit.
+Function Expand-AdobeProZip {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)][string]$ArchivePath,
+        [Parameter(Mandatory=$true)][string]$DestinationPath
+    )
+
+    $TarCommand = Get-Command 'tar.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($TarCommand) {
+        & $TarCommand.Source -xf $ArchivePath -C $DestinationPath
+        $TarExitCode = $LASTEXITCODE
+        if ($TarExitCode -ne 0) { throw "Windows tar.exe failed to extract the Adobe ZIP (exit code $TarExitCode)." }
+    }
+    else {
+        Expand-Archive -LiteralPath $ArchivePath -DestinationPath $DestinationPath -Force -ErrorAction Stop
+    }
+}
+
+# Return the validated bootstrapper from the Adobe Pro product root.
+Function Get-AdobeProSetup {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)]
+        [ValidateSet('x86','x64')]
+        [string]$Architecture
+    )
+
+    $ProductFolder = Join-Path $PSScriptRoot 'Adobe Pro DC'
+    $VersionPath = Join-Path $ProductFolder ("Version_{0}.txt" -f $Architecture)
+    $PackageMarker = Join-Path $ProductFolder 'AdobePro_PackageState.txt'
+    $PackageState = @(Get-Content -LiteralPath $PackageMarker -ErrorAction SilentlyContinue)
+    $RecordedVersion = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($PackageState.Count -lt 2 -or $PackageState[0] -ne $Architecture -or $PackageState[1] -ne $RecordedVersion -or -not $RecordedVersion) {
+        throw "Adobe Acrobat Pro root payload does not match architecture $Architecture and its downloaded version. Download the package first."
+    }
+
+    $RequiredFiles = @('Setup.exe','setup.ini','AcroPro.msi')
+    foreach ($FileName in $RequiredFiles) {
+        $RequiredPath = Join-Path $ProductFolder $FileName
+        if (-not (Test-Path -LiteralPath $RequiredPath -PathType Leaf) -or (Get-Item -LiteralPath $RequiredPath -ErrorAction SilentlyContinue).Length -le 0) {
+            throw "Adobe Acrobat Pro $Architecture package is incomplete in the product root; missing or empty file: $RequiredPath. Download it first."
+        }
+    }
+
+    $CabinetFiles = @(Get-ChildItem -LiteralPath $ProductFolder -Filter '*.cab' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+    if ($CabinetFiles.Count -eq 0) { throw "Adobe Acrobat Pro $Architecture package has no non-empty CAB files in the product root." }
+
+    return (Join-Path $ProductFolder 'Setup.exe')
+}
+# Resolve the selected Microsoft OpenJDK or local Temurin 8 package.
+Function Get-OpenJDKRelease {
+    [CmdletBinding()]
+    Param ([Parameter(Mandatory=$true)][ValidateSet('8','11','17','21','25')][string]$MajorVersion)
+
+    if ($MajorVersion -eq '8') {
+        $TemurinFolder = Join-Path $PSScriptRoot 'Adoptium Temurin Open JDK'
+        $TemurinInstaller = Join-Path $TemurinFolder 'AdoptiumTemurin_8_x64.msi'
+        $TemurinVersionFile = Join-Path $TemurinFolder 'Version_8_x64.txt'
+        $TemurinVersion = Get-Content -LiteralPath $TemurinVersionFile -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($TemurinVersion -match '^\d+(\.\d+){2,3}$' -and (Test-Path -LiteralPath $TemurinInstaller -PathType Leaf) -and (Get-Item -LiteralPath $TemurinInstaller).Length -gt 0) {
+            return [pscustomobject]@{ Version = [string]$TemurinVersion; Uri = $null; LocalPath = $TemurinInstaller }
+        }
+        $EvergreenName = 'AdoptiumTemurin8'
+    }
+    else {
+        $EvergreenName = "MicrosoftOpenJDK$MajorVersion"
+    }
+
+    $Release = @(Get-EvergreenApp -Name $EvergreenName | Where-Object {
+        $_.Architecture -eq 'x64' -and $_.Type -eq 'msi' -and -not [string]::IsNullOrWhiteSpace([string]$_.Uri)
+    } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+    if (-not $Release) { return $null }
+    return [pscustomobject]@{ Version = [string]$Release[0].Version; Uri = [string]$Release[0].Uri; LocalPath = $null }
+}
+
+# Read the installed OpenJDK or Temurin version for x64.
+Function Get-OpenJDKInstalledVersion {
+    [CmdletBinding()]
+    Param ([Parameter(Mandatory=$true)][ValidateSet('8','11','17','21','25')][string]$MajorVersion)
+
+    $UninstallPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    )
+    $Entries = foreach ($UninstallPath in $UninstallPaths) { Get-ItemProperty -Path $UninstallPath -ErrorAction SilentlyContinue }
+    if ($MajorVersion -eq '8') {
+        $Candidates = @($Entries | Where-Object { ($_.DisplayName -like '*Temurin*8*' -or $_.DisplayName -like '*OpenJDK 1.8*') -and $_.DisplayName -notmatch '(?i)\b(x86|32-bit)\b' })
+    }
+    else {
+        $Candidates = @($Entries | Where-Object { ($_.DisplayName -like "*OpenJDK $MajorVersion*" -or $_.DisplayName -like "*OpenJDK*$MajorVersion*") -and $_.DisplayName -notmatch '(?i)\b(x86|32-bit)\b' })
+    }
+
+    $Versions = foreach ($Entry in $Candidates) {
+        $RawVersion = [string]$Entry.DisplayVersion
+        if ($MajorVersion -eq '8' -and $RawVersion -match '^1\.8\.0[_\.](\d+)(?:-b(\d+))?') {
+            $Build = if ($Matches[2]) { $Matches[2] } else { '0' }
+            $RawVersion = "8.0.$($Matches[1]).$Build"
+        }
+        try { [pscustomobject]@{ Text = $RawVersion; Value = [version]$RawVersion } } catch { }
+    }
+    $Best = $Versions | Sort-Object Value -Descending | Select-Object -First 1
+    if ($Best) { return $Best.Text }
+    return $null
+}
 # Global web request settings and wrapper
 #========================================================================================================================================
 $Script:WebRequestTimeoutSec = 45
@@ -4823,7 +4983,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.38"
+$eVersion = "2.11.44"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -4929,9 +5089,6 @@ catch {
     # Use a fixed-width banner when the script runs without an interactive console.
 }
 $BannerRows = @(
-    'D E Y D A',
-    'C O N S U L T I N G',
-    '',
     'NeverRed - Update your Software, the lazy way',
     'Manuel Winkel - Deyda Consulting GmbH (www.deyda.net)',
     "Version $eVersion"
@@ -4940,8 +5097,7 @@ for ($BannerRowIndex = 0; $BannerRowIndex -lt $BannerRows.Count; $BannerRowIndex
     $BannerRow = $BannerRows[$BannerRowIndex]
     $BannerLeft = [int][Math]::Max(0,[Math]::Floor(($BannerWidth - $BannerRow.Length) / 2))
     $BannerText = ((' ' * $BannerLeft) + $BannerRow).PadRight($BannerWidth)
-    $BannerColor = if ($BannerRowIndex -le 1) { 'Magenta' } else { 'White' }
-    Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor $BannerColor
+    Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor White
 }
 $host.ui.RawUI.WindowTitle = "NeverRed - Update your Software, the lazy way - Manuel Winkel (www.deyda.net) - Version $eVersion  "
 If (Test-Path "$PSScriptRoot\update.ps1" -PathType leaf) {
@@ -5538,11 +5694,13 @@ $inputXML = @"
                     <CheckBox x:Name="Checkbox_mRemoteNG" Content="mRemoteNG" HorizontalAlignment="Left" Margin="12,470,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
                     <CheckBox x:Name="Checkbox_Nmap" Content="Nmap" HorizontalAlignment="Left" Margin="12,490,0,0" VerticalAlignment="Top" Grid.Column="1" ToolTip="No silent installation!" Grid.Row="1"/>
                     <CheckBox x:Name="Checkbox_NotepadPlusPlus" Content="Notepad ++" HorizontalAlignment="Left" Margin="12,510,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
-                    <CheckBox x:Name="Checkbox_OpenJDK" Content="Open JDK (Outdated)" HorizontalAlignment="Left" Margin="12,530,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
+                    <CheckBox x:Name="Checkbox_OpenJDK" Content="OpenJDK (Microsoft / Temurin)" HorizontalAlignment="Left" Margin="12,530,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
                     <ComboBox x:Name="Box_OpenJDK" HorizontalAlignment="Left" Margin="214,527,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="1" Grid.Row="1">
                         <ListBoxItem Content="8"/>
                         <ListBoxItem Content="11"/>
                         <ListBoxItem Content="17"/>
+                        <ListBoxItem Content="21"/>
+                        <ListBoxItem Content="25"/>
                     </ComboBox>
                     <CheckBox x:Name="Checkbox_OpenWebStart" Content="Open Web Start" HorizontalAlignment="Left" Margin="12,550,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
                     <CheckBox x:Name="Checkbox_OpenShellMenu" Content="Open-Shell Menu" HorizontalAlignment="Left" Margin="12,570,0,0" VerticalAlignment="Top" Grid.Column="1" Grid.Row="1"/>
@@ -6238,12 +6396,10 @@ $inputXML = @"
                         <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
                     </ComboBox>
-                    <CheckBox x:Name="Checkbox_OpenJDK_Detail" Content="Open JDK (Outdated)" HorizontalAlignment="Left" Margin="12,330,0,0" VerticalAlignment="Top" Grid.Column="2" Grid.Row="1"/>
+                    <CheckBox x:Name="Checkbox_OpenJDK_Detail" Content="OpenJDK (Microsoft / Temurin)" HorizontalAlignment="Left" Margin="12,330,0,0" VerticalAlignment="Top" Grid.Column="2" Grid.Row="1"/>
                     <ComboBox x:Name="Box_OpenJDK_Architecture" HorizontalAlignment="Left" Margin="217,327,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="2" Grid.Row="1">
                         <ListBoxItem Content="-"/>
-                        <ListBoxItem Content="x86"/>
                         <ListBoxItem Content="x64"/>
-                        <ListBoxItem Content="x86 and x64"/>
                     </ComboBox>
                     <CheckBox x:Name="Checkbox_OpenWebStart_Detail" Content="Open Web Start" HorizontalAlignment="Left" Margin="12,355,0,0" VerticalAlignment="Top" Grid.Column="2" Grid.Row="1"/>
                     <ComboBox x:Name="Box_OpenWebStart_Architecture" HorizontalAlignment="Left" Margin="217,352,0,0" VerticalAlignment="Top" SelectedIndex="0" Grid.Column="2" Grid.Row="1">
@@ -10607,20 +10763,18 @@ Else {
 }
 
 If ($OpenJDK_Architecture -ne "") {
-    Switch ($OpenJDK_Architecture) {
-        1 { $OpenJDKArchitectureClear = 'x86'}
-        2 { $OpenJDKArchitectureClear = 'x64'}
-        3 { $OpenJDKArchitectureClear = 'both'}
-    }
+    $OpenJDKArchitectureClear = 'x64'
 }
 Else {
-    $OpenJDKArchitectureClear = $ArchitectureClear
+    $OpenJDKArchitectureClear = 'x64'
 }
 
 Switch ($OpenJDKPackage) {
     0 { $OpenJDKPackageClear = '8'}
     1 { $OpenJDKPackageClear = '11'}
     2 { $OpenJDKPackageClear = '17'}
+    3 { $OpenJDKPackageClear = '21'}
+    4 { $OpenJDKPackageClear = '25'}
 }
 
 If ($OpenWebStart_Architecture -ne "") {
@@ -11565,58 +11719,110 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     #// Mark: Download Adobe Pro DC
     If ($AdobeProDC -eq 1) {
         $Product = "Adobe Pro DC"
-        $PackageName = "Adobe_Pro_DC_Update_" + "$AdobeProArchitectureClear"
-        $AdobeProD = Get-EvergreenApp -Name AdobeAcrobat | Where-Object { $_.Track -eq "DC" -and $_.Language -eq "Neutral" -and $_.Product -eq "Acrobat" -and $_.Architecture -eq "$AdobeProArchitectureClear" }
-        $Version = $AdobeProD.Version
-        $URL = $AdobeProD.uri
+        $ProductFolder = Join-Path $PSScriptRoot $Product
+        $PackageName = "Adobe_Pro_DC_{0}" -f $AdobeProArchitectureClear
+        $Source = "$PackageName.zip"
+        $AdobeProD = @(Get-EvergreenApp -Name AdobeAcrobatProStdDC | Where-Object {
+            $_.Sku -eq "Pro" -and $_.Architecture -eq "$AdobeProArchitectureClear" -and $_.Type -eq "zip" -and $_.Uri
+        } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+        if (-not $AdobeProD) { throw "Evergreen returned no Adobe Acrobat Pro ZIP for architecture $AdobeProArchitectureClear." }
+
+        $Version = [string]$AdobeProD.Version
+        $URL = [string]$AdobeProD.Uri
+        if ($Version -notmatch '^\d+(\.\d+){1,3}$' -or [string]::IsNullOrWhiteSpace($URL)) {
+            throw "Evergreen returned incomplete Adobe Acrobat Pro ZIP metadata."
+        }
         Add-Content -Path "$FWFile" -Value "$URL"
-        $InstallerType = "msp"
-        $Source = "$PackageName" + "." + "$InstallerType"
-        $InstallerURL = "https://trials.adobe.com/AdobeProducts/APRO/Acrobat_HelpX/win32/Acrobat_DC_Web_WWMUI.zip"
-        $VersionPath = "$PSScriptRoot\$Product\Version_" + "$AdobeProArchitectureClear" + ".txt"
-        $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
+        $VersionPath = Join-Path $ProductFolder ("Version_{0}.txt" -f $AdobeProArchitectureClear)
+        $CurrentVersion = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        $SetupPath = Join-Path $ProductFolder 'Setup.exe'
+        $PackageReady = $false
+        try {
+            $null = Get-AdobeProSetup -Architecture $AdobeProArchitectureClear
+            $PackageReady = $true
+        } catch { }
+
         Write-Host -ForegroundColor Magenta "Download $Product $AdobeProArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If (($CurrentVersion -ne $Version) -or (-not $PackageReady)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
-                If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
-                $LogPS = "$PSScriptRoot\$Product\" + "$Product $Version.log"
-                If ($Repository -eq '1') {
-                    If ($CurrentVersion) {
-                        Write-Host "Copy $Product installer version $CurrentVersion to repository folder"
-                        If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product")) { New-Item -Path "$PSScriptRoot\_Repository\$Product" -ItemType Directory | Out-Null }
-                        If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion")) { New-Item -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ItemType Directory | Out-Null }
-                        Copy-Item -Path "$PSScriptRoot\$Product\*.msp" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
-                        Copy-Item -Path "$PSScriptRoot\$Product\*.msi" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
-                        Copy-Item -Path "$PSScriptRoot\$Product\*.cab" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
-                        Write-Host -ForegroundColor Green "Copy of the current version $CurrentVersion finished!"
+                New-Item -Path $ProductFolder -ItemType Directory -Force | Out-Null
+                $LogPS = Join-Path $ProductFolder ("{0} {1}.log" -f $Product,$Version)
+                if ($Repository -eq '1' -and $CurrentVersion) {
+                    $RepositoryVersionFolder = Join-Path (Join-Path (Join-Path $PSScriptRoot '_Repository') $Product) $CurrentVersion
+                    New-Item -Path $RepositoryVersionFolder -ItemType Directory -Force | Out-Null
+                    $PreviousPackageFiles = @(Get-ChildItem -LiteralPath $ProductFolder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'Version_*.txt' -and $_.Name -ne 'AdobePro_PackageState.txt' -and $_.Extension -ne '.log' })
+                    foreach ($PreviousPackageFile in $PreviousPackageFiles) {
+                        Copy-Item -LiteralPath $PreviousPackageFile.FullName -Destination $RepositoryVersionFolder -Force -ErrorAction SilentlyContinue
+                    }
+                    $PreviousPackageDirectories = @(Get-ChildItem -LiteralPath $ProductFolder -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'DownloadStaging_*' -and $_.Name -notlike 'Extracted_*' -and $_.Name -notlike '.Extracting_*' -and $_.Name -notlike 'BaseInstaller_*' })
+                    foreach ($PreviousPackageDirectory in $PreviousPackageDirectories) {
+                        Copy-Item -LiteralPath $PreviousPackageDirectory.FullName -Destination $RepositoryVersionFolder -Recurse -Force -ErrorAction SilentlyContinue
+                    }
+                    $PreviousPackageMarker = Join-Path $ProductFolder 'AdobePro_PackageState.txt'
+                    if (Test-Path -LiteralPath $PreviousPackageMarker -PathType Leaf) {
+                        Copy-Item -LiteralPath $PreviousPackageMarker -Destination $RepositoryVersionFolder -Force -ErrorAction SilentlyContinue
                     }
                 }
-                Remove-Item "$PSScriptRoot\$Product\*" -Include *.msp, *.log, Version.txt, Download* -Exclude *.msi, *.cab -Recurse
+
+                $DownloadStagingFolder = Join-Path $ProductFolder ("DownloadStaging_{0}" -f $AdobeProArchitectureClear)
+                if (Test-Path -LiteralPath $DownloadStagingFolder) { Remove-Item -LiteralPath $DownloadStagingFolder -Recurse -Force }
+                New-Item -Path $DownloadStagingFolder -ItemType Directory -Force | Out-Null
                 Start-Transcript $LogPS | Out-Null
-                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
-            }
-            Write-Host "Starting download of $Product $AdobeProArchitectureClear version $Version"
-            If ($WhatIf -eq '0') {
-                Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
-            }
-            Write-Host -ForegroundColor Green "Download of the new version $Version finished!"
-            If (!(Test-Path "$PSScriptRoot\$Product\AcroPro.msi" -PathType leaf)) {
-                Write-Host "Starting download of $Product installer"
-                If ($WhatIf -eq '0') {
-                    Get-Download $InstallerURL "$PSScriptRoot\$Product\" "AcrobatDCWeb.zip" -includeStats
-                    expand-archive -path "$PSScriptRoot\$Product\AcrobatDCWeb.zip" -destinationpath "$PSScriptRoot\$Product"
-                    Remove-Item -Path "$PSScriptRoot\$Product\AcrobatDCWeb.zip" -Force
-                    Move-Item -Path "$PSScriptRoot\$Product\Adobe Acrobat\AcroPro.msi" -Destination "$PSScriptRoot\$Product" -ErrorAction SilentlyContinue
-                    Move-Item -Path "$PSScriptRoot\$Product\Adobe Acrobat\Data1.cab" -Destination "$PSScriptRoot\$Product" -ErrorAction SilentlyContinue
-                    Remove-Item -Path "$PSScriptRoot\$Product\Adobe Acrobat" -Force -Recurse
+                try {
+                    Write-Host "Starting download of $Product $AdobeProArchitectureClear ZIP version $Version"
+                    Get-Download $URL "$DownloadStagingFolder\" $Source -includeStats
+                    $DownloadedArchive = Join-Path $DownloadStagingFolder $Source
+                    if (-not (Test-Path -LiteralPath $DownloadedArchive -PathType Leaf) -or (Get-Item -LiteralPath $DownloadedArchive).Length -le 0) {
+                        throw "Adobe Acrobat Pro ZIP download is missing or empty: $DownloadedArchive"
+                    }
+
+                    $ExtractionStagingFolder = Join-Path $DownloadStagingFolder 'Extracted'
+                    New-Item -Path $ExtractionStagingFolder -ItemType Directory -Force | Out-Null
+                    Expand-AdobeProZip -ArchivePath $DownloadedArchive -DestinationPath $ExtractionStagingFolder
+                    $AdobePackageFolder = Join-Path $ExtractionStagingFolder 'Adobe Acrobat'
+                    if (-not (Test-Path -LiteralPath $AdobePackageFolder -PathType Container)) {
+                        throw "Adobe Acrobat Pro ZIP does not contain the expected Adobe Acrobat folder."
+                    }
+                    foreach ($RequiredName in @('Setup.exe','setup.ini','AcroPro.msi')) {
+                        $StagedRequiredFile = Join-Path $AdobePackageFolder $RequiredName
+                        if (-not (Test-Path -LiteralPath $StagedRequiredFile -PathType Leaf) -or (Get-Item -LiteralPath $StagedRequiredFile -ErrorAction SilentlyContinue).Length -le 0) {
+                            throw "Adobe Acrobat Pro ZIP is incomplete; missing or empty file: $StagedRequiredFile"
+                        }
+                    }
+                    $StagedCabinets = @(Get-ChildItem -LiteralPath $AdobePackageFolder -Filter '*.cab' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
+                    if ($StagedCabinets.Count -eq 0) { throw "Adobe Acrobat Pro ZIP contains no non-empty CAB files." }
+                    if (-not (Test-Path -LiteralPath (Join-Path $AdobePackageFolder 'Transforms') -PathType Container)) {
+                        throw "Adobe Acrobat Pro ZIP does not contain the expected Transforms folder."
+                    }
+
+                    $PackageExtensions = @('.exe','.ini','.msi','.msp','.cab','.zip')
+                    Remove-Item -LiteralPath (Join-Path $ProductFolder 'AdobePro_PackageState.txt') -Force -ErrorAction SilentlyContinue
+                    Get-ChildItem -LiteralPath $ProductFolder -File -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Extension -in $PackageExtensions } |
+                        Remove-Item -Force -ErrorAction Stop
+                    $TransformsRoot = Join-Path $ProductFolder 'Transforms'
+                    if (Test-Path -LiteralPath $TransformsRoot) { Remove-Item -LiteralPath $TransformsRoot -Recurse -Force }
+                    Get-ChildItem -LiteralPath $AdobePackageFolder -Force | Move-Item -Destination $ProductFolder -Force -ErrorAction Stop
+
+                    Remove-Item -LiteralPath $DownloadStagingFolder -Recurse -Force -ErrorAction Stop
+                    Get-ChildItem -LiteralPath $ProductFolder -File -Filter '*.zip' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+                    Get-ChildItem -LiteralPath $ProductFolder -Directory -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Name -match '^(Extracted_|\.Extracting_|BaseInstaller_|DownloadStaging_)' } |
+                        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+                    Set-Content -LiteralPath (Join-Path $ProductFolder 'AdobePro_PackageState.txt') -Value @($AdobeProArchitectureClear,$Version) -Encoding UTF8
+                    Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile $SetupPath
+                    $null = Get-AdobeProSetup -Architecture $AdobeProArchitectureClear
+                    Write-Host -ForegroundColor Green "Adobe Acrobat Pro files moved to the product root; ZIP and temporary extraction were deleted."
+                    Write-Host -ForegroundColor Green "Download and package validation of Adobe Acrobat Pro $Version finished!"
                 }
-                Write-Host -ForegroundColor Green "Download of the installer finished!"
+                finally {
+                    Stop-Transcript | Out-Null
+                }
             }
             Write-Verbose "Stop logging"
-            Stop-Transcript | Out-Null
             Write-Output ""
             $PackageNameP = "AcrobatADMTemplate"
             $URL = "https://ardownload2.adobe.com/pub/adobe/acrobat/win/AcrobatDC/misc/AcrobatADMTemplate.zip"
@@ -16467,148 +16673,74 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
 
     #// Mark: Download OpenJDK
     If ($OpenJDK -eq 1) {
-        $Product = "OpenJDK"
-        If ($openJDK_Architecture -eq 3) {
-            $openJDKArchitectureClear = "x64"
-            $openJDKArchitecture2Clear = "x86"
-        }
-        $PackageName = "OpenJDK_" + "$openJDKArchitectureClear" + "_$OpenJDKPackageClear"
-        If ($OpenJDKPackageClear -eq "8") {
-            $OpenJDKD = Get-EvergreenApp -Name OpenJDK | Where-Object { $_.Architecture -eq "$openJDKArchitectureClear" -and $_.Type -eq "msi" -and $_.Version -like "1.8*" -and $_.URI -notlike "*-jre-*"} | Sort-Object -Property Version -Descending | Select-Object -First 1
-        } Else {
-            $OpenJDKD = Get-EvergreenApp -Name OpenJDK | Where-Object { $_.Architecture -eq "$openJDKArchitectureClear" -and $_.Type -eq "msi" -and $_.Version -like "$OpenJDKPackageClear*" -and $_.URI -notlike "*-jre-*" -and $_.URI -notlike "*.jre.*"} | Sort-Object -Property Size -Descending | Select-Object -First 4 | Sort-Object -Property Version -Descending | Select-Object -First 1
-        }
-        $Version = $OpenJDKD.Version
-        If ($openJDKArchitectureClear -eq "x86") {
-            $x86Version = $Version.split("-x")
-            $Version = $x86Version[0] + $x86Version[1]
-        }
-        If ($Version) {$Version = $Version -replace('-','.')}
-        If ($Version) {$Version = $Version -replace('b0','')}
-        If ($Version) {$Version = $Version -replace('8.0','8')}
-        If ($OpenJDKPackageClear -eq "11") {
-            $OpenJDKSplit = $Version.split(".")
-            $OpenJDKStrings = ([regex]::Matches($Version, "\." )).count
-            $OpenJDKStringsNotLast = $OpenJDKStrings
-            $OpenJDKStringsNotLast --
-            $OpenJDKStringPenultimate = ([regex]::Matches($OpenJDKSplit[$OpenJDKStringsNotLast], "." )).count
-            Switch ($OpenJDKStrings) {
-                1 {
-                    $Version = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1]
-                }
-                2 {
-                    $Version = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2]
-                }
-                3 {
-                    $Version = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2]
-                }
-                4 {
-                    $Version = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2] + "." + $OpenJDKSplit[4]
-                }
-            }
-        }
-        $URL = $OpenJDKD.uri
-        Add-Content -Path "$FWFile" -Value "$URL"
-        $InstallerType = "msi"
-        $Source = "$PackageName" + "." + "$InstallerType"
-        $VersionPath = "$PSScriptRoot\$Product\Version_" + "$openJDKArchitectureClear" + "_$OpenJDKPackageClear" + ".txt"
-        $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
-        If ($CurrentVersion) {$CurrentVersion = $CurrentVersion -replace "-"}
-        If ($CurrentVersion -like "*b0*") {$CurrentVersion = $CurrentVersion -replace "b0"}
-        Write-Host -ForegroundColor Magenta "Download $Product release $OpenJDKPackageClear $openJDKArchitectureClear"
+        $Product = 'OpenJDK'
+        $PackageName = "OpenJDK_x64_$OpenJDKPackageClear"
+        $OpenJDKRelease = Get-OpenJDKRelease -MajorVersion $OpenJDKPackageClear
+        $Version = if ($OpenJDKRelease) { [string]$OpenJDKRelease.Version } else { $null }
+        $URL = if ($OpenJDKRelease) { [string]$OpenJDKRelease.Uri } else { $null }
+        $VersionPath = Join-Path (Join-Path $PSScriptRoot $Product) "Version_x64_$OpenJDKPackageClear.txt"
+        $CurrentVersion = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        Write-Host -ForegroundColor Magenta "Download $Product release $OpenJDKPackageClear x64"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
-            Write-Host -ForegroundColor Green "Update available"
-            If ($WhatIf -eq '0') {
-                If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
-                $LogPS = "$PSScriptRoot\$Product\" + "$Product $openJDKArchitectureClear $Version.log"
-                If ($Repository -eq '1') {
-                    If ($CurrentVersion) {
-                        Write-Host "Copy $Product installer version $CurrentVersion to repository folder"
-                        If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product")) { New-Item -Path "$PSScriptRoot\_Repository\$Product" -ItemType Directory | Out-Null }
-                        If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion")) { New-Item -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ItemType Directory | Out-Null }
-                        Copy-Item -Path "$PSScriptRoot\$Product\*.msi" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
-                        Write-Host -ForegroundColor Green "Copy of the current version $CurrentVersion finished!"
-                    }
-                }
-                Remove-Item "$PSScriptRoot\$Product\*$openJDKArchitectureClear*" -Recurse
-                Start-Transcript $LogPS | Out-Null
-                Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
-            }
-            Write-Host "Starting download of $Product release $OpenJDKPackageClear $openJDKArchitectureClear version $Version"
-            If ($WhatIf -eq '0') {
-                Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
-                Write-Verbose "Stop logging"
-                Stop-Transcript | Out-Null
-            }
-            Write-Host -ForegroundColor Green "Download of the new version $Version finished!"
-            Write-Output ""
+
+        if (-not $OpenJDKRelease -or $Version -notmatch '^\d+(\.\d+){2,3}$' -or (-not $OpenJDKRelease.LocalPath -and [string]::IsNullOrWhiteSpace($URL))) {
+            Write-Host -ForegroundColor Yellow "Could not resolve a valid OpenJDK $OpenJDKPackageClear x64 package; skipping."
+            Write-Output ''
         }
-        Else {
-            Write-Host -ForegroundColor Cyan "No new version available"
-            Write-Output ""
-        }
-        If ($openJDK_Architecture -eq 3) {
-            $PackageName = "OpenJDK_" + "$openJDKArchitecture2Clear" + "_$OpenJDKPackageClear"
-            If ($OpenJDKPackageClear -eq "8") {
-                $OpenJDKD = Get-EvergreenApp -Name OpenJDK | Where-Object { $_.Architecture -eq "$openJDKArchitecture2Clear" -and $_.Type -eq "msi" -and $_.Version -like "1.8*" -and $_.URI -notlike "*-jre-*"} | Sort-Object -Property Version -Descending | Select-Object -First 1
-            } Else {
-                $OpenJDKD = Get-EvergreenApp -Name OpenJDK | Where-Object { $_.Architecture -eq "$openJDKArchitecture2Clear" -and $_.Type -eq "msi" -and $_.Version -like "$OpenJDKPackageClear*" -and $_.URI -notlike "*-jre-*" -and $_.URI -notlike "*.jre.*"} | Sort-Object -Property Size -Descending | Select-Object -First 4 | Sort-Object -Property Version -Descending | Select-Object -First 1
+        else {
+            $UpdateAvailable = -not $CurrentVersion
+            if ($CurrentVersion) {
+                try { $UpdateAvailable = [version]$CurrentVersion -lt [version]$Version }
+                catch { $UpdateAvailable = $true }
             }
-            $Version = $OpenJDKD.Version
-            $x86Version = $Version.split("-x")
-            $Version = $x86Version[0] + $x86Version[1]
-            $URL = $OpenJDKD.uri
-            Add-Content -Path "$FWFile" -Value "$URL"
-            $InstallerType = "msi"
-            $Source = "$PackageName" + "." + "$InstallerType"
-            $VersionPath = "$PSScriptRoot\$Product\Version_" + "$openJDKArchitecture2Clear" + "_$OpenJDKPackageClear" + ".txt"
-            $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
-            Write-Host -ForegroundColor Magenta "Download $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear"
-            Write-Host "Download Version: $Version"
-            Write-Host "Current Version:  $CurrentVersion"
-            If ($CurrentVersion -lt $Version) {
-                Write-Host -ForegroundColor Green "Update available"
-                If ($WhatIf -eq '0') {
-                    If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
-                    $LogPS = "$PSScriptRoot\$Product\" + "$Product $openJDKArchitecture2Clear $Version.log"
-                    If ($Repository -eq '1') {
-                        If ($CurrentVersion) {
-                            Write-Host "Copy $Product installer version $CurrentVersion to repository folder"
-                            If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product")) { New-Item -Path "$PSScriptRoot\_Repository\$Product" -ItemType Directory | Out-Null }
-                            If (!(Test-Path -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion")) { New-Item -Path "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ItemType Directory | Out-Null }
-                            Copy-Item -Path "$PSScriptRoot\$Product\*.msi" -Destination "$PSScriptRoot\_Repository\$Product\$CurrentVersion" -ErrorAction SilentlyContinue
-                            Write-Host -ForegroundColor Green "Copy of the current version $CurrentVersion finished!"
-                        }
+            if ($UpdateAvailable) {
+                Write-Host -ForegroundColor Green 'Update available'
+                if ($WhatIf -eq '0') {
+                    $ProductFolder = Join-Path $PSScriptRoot $Product
+                    New-Item -Path $ProductFolder -ItemType Directory -Force | Out-Null
+                    $InstallerPath = Join-Path $ProductFolder "$PackageName.msi"
+                    $LogPS = Join-Path $ProductFolder "$Product x64 $Version.log"
+                    if ($Repository -eq '1' -and $CurrentVersion) {
+                        $RepositoryFolder = Join-Path (Join-Path (Join-Path $PSScriptRoot '_Repository') $Product) $CurrentVersion
+                        New-Item -Path $RepositoryFolder -ItemType Directory -Force | Out-Null
+                        $PreviousInstaller = Join-Path $ProductFolder "$PackageName.msi"
+                        if (Test-Path -LiteralPath $PreviousInstaller -PathType Leaf) { Copy-Item -LiteralPath $PreviousInstaller -Destination $RepositoryFolder -Force -ErrorAction SilentlyContinue }
                     }
-                    Remove-Item "$PSScriptRoot\$Product\*$openJDKArchitectureClear*" -Recurse
+                    Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue
                     Start-Transcript $LogPS | Out-Null
-                    Register-PendingDownloadVersion -VersionPath "$VersionPath" -Version "$Version"
+                    try {
+                        if ($OpenJDKRelease.LocalPath) {
+                            Write-Host "Copying the deposited Temurin 8 x64 MSI into the OpenJDK package folder."
+                            Copy-Item -LiteralPath $OpenJDKRelease.LocalPath -Destination $InstallerPath -Force -ErrorAction Stop
+                        }
+                        else {
+                            Add-Content -Path $FWFile -Value $URL
+                            Write-Host "Starting download of $Product release $OpenJDKPackageClear x64 version $Version"
+                            Get-Download $URL "$ProductFolder\" "$PackageName.msi" -includeStats
+                        }
+                        Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile $InstallerPath
+                        Write-Host -ForegroundColor Green "Download/copy of OpenJDK $OpenJDKPackageClear x64 $Version finished and verified!"
+                    }
+                    finally { Stop-Transcript | Out-Null }
                 }
-                Write-Host "Starting download of $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear version $Version"
-                If ($WhatIf -eq '0') {
-                    Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
-                    Write-Verbose "Stop logging"
-                    Stop-Transcript | Out-Null
-                }
-                Write-Host -ForegroundColor Green "Download of the new version $Version finished!"
-                Write-Output ""
+                Write-Output ''
             }
-            Else {
-                Write-Host -ForegroundColor Cyan "No new version available"
-                Write-Output ""
+            else {
+                Write-Host -ForegroundColor Cyan "No new version available for OpenJDK $OpenJDKPackageClear x64"
+                Write-Output ''
             }
         }
     }
-
     #// Mark: Download Open-Shell Menu
     If ($OpenShellMenu -eq 1) {
         $Product = "Open-Shell Menu"
         $PackageName = "OpenShellSetup"
-        $OpenShellMenuD = Get-EvergreenApp -Name OpenShellMenu
-        $Version = $OpenShellMenuD.Version
-        $URL = $OpenShellMenuD.uri
+        $OpenShellMenuD = @(Get-EvergreenApp -Name OpenShellMenu | Where-Object {
+            $_.Version -match '^\d+(\.\d+){1,3}$' -and -not [string]::IsNullOrWhiteSpace([string]$_.Uri)
+        } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+        $Version = if ($OpenShellMenuD.Count -gt 0) { [string]$OpenShellMenuD[0].Version } else { $null }
+        $URL = if ($OpenShellMenuD.Count -gt 0) { [string]$OpenShellMenuD[0].Uri } else { $null }
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
@@ -16617,7 +16749,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Yellow "Could not resolve a valid Open-Shell Menu version or download URL; skipping."
+            Write-Output ""
+        }
+        ElseIf (-not $CurrentVersion -or [version]$CurrentVersion -lt [version]$Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -16638,6 +16774,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile (Join-Path "$PSScriptRoot\$Product" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -16654,9 +16791,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     If ($OpenWebStart -eq 1) {
         $Product = "OpenWebStart"
         $PackageName = "OpenWebStart_" + "$OpenWebStartArchitectureClear"
-        $OpenWebStartD = Get-EvergreenApp -Name OpenWebStart | Where-Object { $_.Architecture -eq "$OpenWebStartArchitectureClear"}
-        $Version = $OpenWebStartD.Version
-        $URL = $OpenWebStartD.uri
+        $OpenWebStartD = @(Get-EvergreenApp -Name OpenWebStart | Where-Object {
+            $_.Architecture -eq "$OpenWebStartArchitectureClear" -and $_.Version -match '^\d+(\.\d+){1,3}$' -and -not [string]::IsNullOrWhiteSpace([string]$_.Uri)
+        } | Select-Object -First 1)
+        $Version = if ($OpenWebStartD.Count -gt 0) { [string]$OpenWebStartD[0].Version } else { $null }
+        $URL = if ($OpenWebStartD.Count -gt 0) { [string]$OpenWebStartD[0].Uri } else { $null }
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
@@ -16665,7 +16804,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host -ForegroundColor Magenta "Download $Product $OpenWebStartArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Yellow "Could not resolve a valid OpenWebStart version or download URL; skipping."
+            Write-Output ""
+        }
+        ElseIf ($CurrentVersion -lt $Version) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -18558,81 +18701,76 @@ If ($Install -eq "1") {
     #// Mark: Install Adobe Pro DC
     If ($AdobeProDC -eq 1) {
         $Product = "Adobe Pro DC"
-        # Check, if a new version is available
-        $VersionPath = "$PSScriptRoot\$Product\Version_" + "$AdobeProArchitectureClear" + ".txt"
-        $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
-        If (!($Version)) {
-            $Version = $AdobeProD.Version
+        $ProductFolder = Join-Path $PSScriptRoot $Product
+        $VersionPath = Join-Path $ProductFolder ("Version_{0}.txt" -f $AdobeProArchitectureClear)
+        $Version = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $Version) {
+            $AdobeProD = @(Get-EvergreenApp -Name AdobeAcrobatProStdDC | Where-Object {
+                $_.Sku -eq "Pro" -and $_.Architecture -eq "$AdobeProArchitectureClear" -and $_.Type -eq "zip" -and $_.Uri
+            } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+            if ($AdobeProD) { $Version = [string]$AdobeProD.Version }
         }
-        $Adobe = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Adobe Acrobat DC"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-        If (!$Adobe) {
-            $Adobe = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Adobe Acrobat DC"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
+        if (-not $Version -or $Version -notmatch '^\d+(\.\d+){1,3}$') {
+            throw "No valid Adobe Acrobat Pro target version is available from the downloaded version file or Evergreen."
         }
-        $AdobeProLog = "$LogTemp\AdobePro.log"
-        $InstallMSI = "$PSScriptRoot\$Product\AcroPro.msi"
+
+        $Adobe = Get-AdobeProInstalledVersion -Architecture $AdobeProArchitectureClear
+        $AdobeUpdateAvailable = $true
+        if ($Adobe) {
+            try { $AdobeUpdateAvailable = [version]$Adobe -lt [version]$Version }
+            catch { throw "Could not compare installed Adobe Acrobat version '$Adobe' with target '$Version'." }
+        }
         Write-Host -ForegroundColor Magenta "Install $Product $AdobeProArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $Adobe"
-        If ($Adobe -lt $Version) {
+
+        If ($AdobeUpdateAvailable) {
             DS_WriteLog "I" "Install $Product" $LogFile
-            If (!($Adobe)) {
-                Try {
-                    Write-Host "Starting install of $Product"
-                    $Arguments = @(
-                    "/i"
-                    "`"$InstallMSI`""
-                    "/quiet"
-                    "/L*V $AdobeProLog"
-                    "/qb IGNOREVCRT64=1 EULA_ACCEPT=YES UPDATE_MODE=0 DISABLE_ARM_SERVICE_INSTALL=1 ROAMIDENTITY=1 ROAMLICENSING=1"
-                    )
-                    If ($WhatIf -eq '0') {
-                        $inst = $process = Start-Process -FilePath msiexec.exe -ArgumentList $Arguments -NoNewWindow -PassThru
-                    }
-                    If ($inst) {
-                        Wait-Process -InputObject $inst
-                    }
-                    If ($process.ExitCode -eq 0) {
-                        Write-Host -ForegroundColor Green "Install of $Product finished!"
-                        DS_WriteLog "I" "Installation $Product finished!" $LogFile
-                    }
-                    Get-Content $AdobeProLog | Add-Content $LogFile -Encoding ASCII
-                    Remove-Item $AdobeProLog
-                } Catch {
-                    Write-Host -ForegroundColor Red "Error installing $Product (Error: $($Error[0]))"
-                    DS_WriteLog "E" "Error installing $Product (Error: $($Error[0]))" $LogFile
-                }
-            }
-            Write-Host -ForegroundColor Green "Update available"
             Try {
-                Write-Host "Starting install of $Product $AdobeProArchitectureClear version $Version"
-                $UpdateMSP = "$PSScriptRoot\$Product\Adobe_Pro_DC_Update_" + "$AdobeProArchitectureClear" + ".msp"
-                $mspArgs = @(
-                    "/P"
-                    "`"$UpdateMSP`""
-                    "/quiet"
-                    )
-                If ($WhatIf -eq '0') {
-                    $inst = $process = Start-Process -FilePath msiexec.exe -ArgumentList $mspArgs -NoNewWindow -PassThru
+                if ($WhatIf -eq '0') {
+                    $SetupExe = Get-AdobeProSetup -Architecture $AdobeProArchitectureClear
+                    $AdobeProLog = Join-Path $LogTemp 'AdobePro.log'
+                    $SetupArguments = @('/sAll','/rs','/msi','EULA_ACCEPT=YES')
+                    Write-Host "Starting silent Adobe Acrobat Pro ZIP setup for version $Version"
+                    $SetupProcess = Start-Process -FilePath $SetupExe -ArgumentList $SetupArguments -WorkingDirectory (Split-Path -Parent $SetupExe) -NoNewWindow -PassThru -Wait -ErrorAction Stop
+                    if ($SetupProcess.ExitCode -notin @(0,1641,3010)) {
+                        throw "Adobe Acrobat setup.exe returned exit code $($SetupProcess.ExitCode)."
+                    }
+
+                    $AdobeAfterSetup = $null
+                    for ($Check = 1; $Check -le 30; $Check++) {
+                        $AdobeAfterSetup = Get-AdobeProInstalledVersion -Architecture $AdobeProArchitectureClear
+                        if ($AdobeAfterSetup) {
+                            try { if ([version]$AdobeAfterSetup -ge [version]$Version) { break } }
+                            catch { }
+                        }
+                        if ($Check -lt 30) { Start-Sleep -Seconds 10 }
+                    }
+                    if (-not $AdobeAfterSetup) {
+                        throw "Adobe Acrobat was not detected after setup.exe completed with exit code $($SetupProcess.ExitCode)."
+                    }
+                    if ([version]$AdobeAfterSetup -lt [version]$Version) {
+                        throw "Adobe Acrobat setup.exe completed with exit code $($SetupProcess.ExitCode), but installed version $AdobeAfterSetup is below target $Version."
+                    }
+                    if ($SetupProcess.ExitCode -in @(1641,3010)) {
+                        Write-Host -ForegroundColor Yellow "Adobe Acrobat setup completed; restart required (exit code $($SetupProcess.ExitCode))."
+                    }
+                    Write-Host -ForegroundColor Green "Install of the new Adobe Acrobat Pro version $AdobeAfterSetup finished and verified!"
+                    DS_WriteLog "I" "Installation $Product $AdobeProArchitectureClear finished and verified at version $AdobeAfterSetup (setup.exe exit code $($SetupProcess.ExitCode))." $LogFile
+                    Get-Content $AdobeProLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
+                    Remove-Item $AdobeProLog -ErrorAction SilentlyContinue
                 }
-                If ($inst) {
-                    Wait-Process -InputObject $inst
-                }
-                If ($process.ExitCode -eq 0) {
-                    DS_WriteLog "I" "Installation $Product $AdobeProArchitectureClear finished!" $LogFile
-                }
-                Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
             } Catch {
-                Write-Host -ForegroundColor Red "Error installing $Product $AdobeProArchitectureClear (Error: $($Error[0]))"
-                DS_WriteLog "E" "Error installing $Product $AdobeProArchitectureClear (Error: $($Error[0]))" $LogFile
+                Write-Host -ForegroundColor Red "Error installing $Product $AdobeProArchitectureClear (Error: $($_.Exception.Message))"
+                DS_WriteLog "E" "Error installing $Product $AdobeProArchitectureClear (Error: $($_.Exception.Message))" $LogFile
             }
             Try {
-                # Disable update service and scheduled task
                 $Service = Get-Service -Name AdobeARMservice -ErrorAction SilentlyContinue
-                If ($Service.Length -gt 0) {
+                If ($Service) {
                     Write-Host "Customize Service"
                     If ($WhatIf -eq '0') {
-                        Stop-Service AdobeARMservice
-                        Set-Service AdobeARMservice -StartupType Disabled
+                        Stop-Service AdobeARMservice -ErrorAction SilentlyContinue
+                        Set-Service AdobeARMservice -StartupType Disabled -ErrorAction SilentlyContinue
                     }
                     Write-Host -ForegroundColor Green "Stop and Disable Service $Product finished!"
                 }
@@ -18649,7 +18787,6 @@ If ($Install -eq "1") {
             DS_WriteLog "-" "" $LogFile
             Write-Output ""
         }
-        # Stop, if no new version is available
         Else {
             Write-Host -ForegroundColor Cyan "No update available for $Product"
             Write-Output ""
@@ -18663,7 +18800,6 @@ If ($Install -eq "1") {
             Write-Output ""
         }
     }
-
     #// Mark: Install Adobe Reader DC
     If ($AdobeReaderDC -eq 1) {
         $Product = "Adobe Reader DC"
@@ -24329,213 +24465,61 @@ If ($Install -eq "1") {
 
     #// Mark: Install OpenJDK
     If ($OpenJDK -eq 1) {
-        $Product = "OpenJDK"
-        If ($openJDK_Architecture -eq 3) {
-            $openJDKArchitectureClear = "x64"
-            $openJDKArchitecture2Clear = "x86"
+        $Product = 'OpenJDK'
+        $OpenJDKArchitectureClear = 'x64'
+        $VersionPath = Join-Path (Join-Path $PSScriptRoot $Product) "Version_x64_$OpenJDKPackageClear.txt"
+        $Version = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $Version) {
+            $OpenJDKRelease = Get-OpenJDKRelease -MajorVersion $OpenJDKPackageClear
+            if ($OpenJDKRelease) { $Version = [string]$OpenJDKRelease.Version }
         }
-        # Check, if a new version is available
-        $VersionPath = "$PSScriptRoot\$Product\Version_" + "$openJDKArchitectureClear" + "_$OpenJDKPackageClear" + ".txt"
-        $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
-        If (!($Version)) {
-            $Version = $OpenJDKD.Version
-        }
-        If ($OpenJDKPackageClear -eq "8") {
-            If ($openJDKArchitectureClear -eq "x86") {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 1.8*x86*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                If (!$OpenJDKV) {
-                    $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 1.8*x86*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-            } else {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 1.8*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                If (!$OpenJDKV) {
-                    $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 1.8*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-            }
-            $OpenJDKSplit = $OpenJDKV.split(".")
-            $OpenJDKStrings = ([regex]::Matches($OpenJDKV, "\." )).count
-            $OpenJDKStringsNotLast = $OpenJDKStrings
-            $OpenJDKStringsNotLast --
-            $OpenJDKStringPenultimate = ([regex]::Matches($OpenJDKSplit[$OpenJDKStringsNotLast], "." )).count
-            If ($OpenJDKStringPenultimate -eq "4") {
-                $OpenJDKDR = $OpenJDKSplit[$OpenJDKStringsNotLast]
-                $OpenJDKDR = $OpenJDKDR[0] + $OpenJDKDR[1] + $OpenJDKDR[2] + "." + $OpenJDKDR[3]
-                $OpenJDKSplit[$OpenJDKStringsNotLast] = $OpenJDKDR
-            }
-            Switch ($OpenJDKStrings) {
-                1 {
-                    $OpenJDKV = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1]
-                }
-                2 {
-                    $OpenJDKV = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2]
-                }
-                3 {
-                    $OpenJDKV = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2] + "." + $OpenJDKSplit[3]
-                }
-            }
-            If ($Version) {$Version = $Version -replace "-"}
-            If ($Version) {$Version = $Version -replace "\.0"}
-            If ($Version -like "*b0*") {$Version = $Version -replace "b0"}
-        }
-        If ($OpenJDKPackageClear -eq "11") {
-            $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 11*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            If (!$OpenJDKV) {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 11*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            }
-            If ($Version) {$Version = $Version -replace ".-"}
-        }
-        If ($OpenJDKPackageClear -eq "17") {
-            $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 17*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            If (!$OpenJDKV) {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 17*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-            }
-            $OpenJDKSplit = $OpenJDKV.split(".")
-            $OpenJDKStrings = ([regex]::Matches($OpenJDKV, "\." )).count
-            $OpenJDKDR = $OpenJDKSplit[1]
-            $OpenJDKDR = $OpenJDKDR[1] + "." + $OpenJDKDR[2] + "." + $OpenJDKDR[3]
-            $OpenJDKSplit[1] = $OpenJDKDR
-            Switch ($OpenJDKStrings) {
-                1 {
-                    $OpenJDKV = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1]
-                }
-                2 {
-                    $OpenJDKV = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2]
-                }
-                3 {
-                    $OpenJDKV = $OpenJDKSplit[0] + "." + $OpenJDKSplit[1] + "." + $OpenJDKSplit[2] + "." + $OpenJDKSplit[3]
-                }
-            }
-            If ($Version) {$Version = $Version -replace('-','.')}
-            If ($Version) {$Version = $Version -replace('.0.1.','.001')}
-        }
-        $openJDKLog = "$LogTemp\OpenJDK.log"
-        $OpenJDKInstaller = "OpenJDK_" + "$openJDKArchitectureClear" + "_$OpenJDKPackageClear" + ".msi"
-        $InstallMSI = "$PSScriptRoot\$Product\$OpenJDKInstaller"
-        Write-Host -ForegroundColor Magenta "Install $Product release $OpenJDKPackageClear $openJDKArchitectureClear"
+        $OpenJDKV = Get-OpenJDKInstalledVersion -MajorVersion $OpenJDKPackageClear
+        $OpenJDKInstaller = Join-Path (Join-Path $PSScriptRoot $Product) "OpenJDK_x64_$OpenJDKPackageClear.msi"
+        Write-Host -ForegroundColor Magenta "Install $Product release $OpenJDKPackageClear x64"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $OpenJDKV"
-        If ($OpenJDKV -lt $Version) {
-            DS_WriteLog "I" "Install $Product release $OpenJDKPackageClear $openJDKArchitectureClear" $LogFile
-            Write-Host -ForegroundColor Green "Update available"
-            $Arguments = @(
-                "/i"
-                "`"$InstallMSI`""
-                "/qn"
-                "INSTALLLEVEL=3"
-                "UPDATE_NOTIFIER=0"
-                "/L*V $openJDKLog"
-            )
-            Try {
-                Write-Host "Starting install of $Product release $OpenJDKPackageClear $openJDKArchitectureClear version $Version"
-                If ($WhatIf -eq '0') {
-                    Install-MSI $InstallMSI $Arguments
-                    Start-Sleep 25
-                }
-                Get-Content $openJDKLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
-                Remove-Item $openJDKLog -ErrorAction SilentlyContinue
-            } Catch {
-                DS_WriteLog "E" "Error installing $Product release $OpenJDKPackageClear $openJDKArchitectureClear (Error: $($Error[0]))" $LogFile
-            }
-            DS_WriteLog "-" "" $LogFile
-            Write-Output ""
-        }
-        # Stop, if no new version is available
-        Else {
-            Write-Host -ForegroundColor Cyan "No update available for $Product"
-            Write-Output ""
-        }
-        If ($CleanUp -eq '1') {
-            If ($WhatIf -eq '0') {
-                Remove-Item "$PSScriptRoot\$Product\*$openJDKArchitectureClear*$OpenJDKPackageClear*" -Recurse
-            }
-            Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
-            DS_WriteLog "-" "" $LogFile
-            Write-Output ""
-        }
-        If ($openJDK_Architecture -eq 3) {
-            $VersionPath = "$PSScriptRoot\$Product\Version_" + "$openJDKArchitecture2Clear" + "_$OpenJDKPackageClear" + ".txt"
-            $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
-            If (!($Version)) {
-                $Version = $OpenJDKD.Version
-            }
-            If ($OpenJDKPackageClear -eq "8") {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 1.8*x86*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                If (!$OpenJDKV) {
-                    $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 1.8*x86*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-                If ($Version) {$Version = $Version -replace "-"}
-                If ($Version) {$Version = $Version -replace "\.0"}
-                If ($Version -like "*b0*") {$Version = $Version -replace "b0"}
-            }
-            If ($OpenJDKPackageClear -eq "11") {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 11*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                If (!$OpenJDKV) {
-                    $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 11*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-                If ($Version) {$Version = $Version -replace ".-"}
-            }
-            If ($OpenJDKPackageClear -eq "15") {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 15*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                If (!$OpenJDKV) {
-                    $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 15*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-                If ($Version) {$Version = $Version -replace ".-"}
-            }
-            If ($OpenJDKPackageClear -eq "17") {
-                $OpenJDKV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 17*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                If (!$OpenJDKV) {
-                    $OpenJDKV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenJDK 17*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-                }
-                If ($Version) {$Version = $Version -replace('-','.')}
-                If ($Version) {$Version = $Version -replace('.0.1.','.001')}
-            }
-            $openJDKLog = "$LogTemp\OpenJDK.log"
-            $OpenJDKInstaller = "OpenJDK_" + "$openJDKArchitecture2Clear" + "_$OpenJDKPackageClear" + ".msi"
-            $InstallMSI = "$PSScriptRoot\$Product\$OpenJDKInstaller"
-            Write-Host -ForegroundColor Magenta "Install $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear"
-            Write-Host "Download Version: $Version"
-            Write-Host "Current Version:  $OpenJDKV"
-            If ($OpenJDKV -lt $Version) {
-                DS_WriteLog "I" "Install $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear" $LogFile
-                Write-Host -ForegroundColor Green "Update available"
-                $Arguments = @(
-                    "/i"
-                    "`"$InstallMSI`""
-                    "/qn"
-                    "INSTALLLEVEL=3"
-                    "UPDATE_NOTIFIER=0"
-                    "/L*V $openJDKLog"
-                )
-                Try {
-                    Write-Host "Starting install of $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear version $Version"
-                    If ($WhatIf -eq '0') {
-                        Install-MSI $InstallMSI $Arguments
-                        Start-Sleep 25
-                    }
-                    Get-Content $openJDKLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
-                    Remove-Item $openJDKLog -ErrorAction SilentlyContinue
-                } Catch {
-                    DS_WriteLog "E" "Error installing $Product release $OpenJDKPackageClear $openJDKArchitecture2Clear (Error: $($Error[0]))" $LogFile
-                }
-                DS_WriteLog "-" "" $LogFile
-                Write-Output ""
-            }
-            # Stop, if no new version is available
-            Else {
-                Write-Host -ForegroundColor Cyan "No update available for $Product"
-                Write-Output ""
-            }
-            If ($CleanUp -eq '1') {
-                If ($WhatIf -eq '0') {
-                    Remove-Item "$PSScriptRoot\$Product\*$openJDKArchitecture2Clear*$OpenJDKPackageClear*" -Recurse
-                }
-                Write-Host -ForegroundColor Green "CleanUp for $Product install files successfully."
-                DS_WriteLog "-" "" $LogFile
-                Write-Output ""
-            }
-        }
-    }
 
+        if ($Version -notmatch '^\d+(\.\d+){2,3}$') {
+            Write-Host -ForegroundColor Yellow "Could not resolve the OpenJDK $OpenJDKPackageClear x64 target version; skipping installation."
+        }
+        else {
+            $InstallRequired = -not $OpenJDKV
+            if ($OpenJDKV) {
+                try { $InstallRequired = [version]$OpenJDKV -lt [version]$Version }
+                catch { $InstallRequired = $true }
+            }
+            if ($InstallRequired) {
+                if (-not (Test-Path -LiteralPath $OpenJDKInstaller -PathType Leaf) -or (Get-Item -LiteralPath $OpenJDKInstaller -ErrorAction SilentlyContinue).Length -le 0) {
+                    Write-Host -ForegroundColor Red "OpenJDK installer is missing or empty: $OpenJDKInstaller"
+                    DS_WriteLog 'E' "OpenJDK installer is missing or empty: $OpenJDKInstaller" $LogFile
+                }
+                else {
+                    DS_WriteLog 'I' "Install OpenJDK release $OpenJDKPackageClear x64" $LogFile
+                    Write-Host -ForegroundColor Green 'Update available'
+                    $OpenJDKLog = Join-Path $LogTemp 'OpenJDK.log'
+                    $Arguments = @('/i',"`"$OpenJDKInstaller`"",'/qn','INSTALLLEVEL=3','UPDATE_NOTIFIER=0',"/L*V $OpenJDKLog")
+                    try {
+                        Write-Host "Starting install of $Product release $OpenJDKPackageClear x64 version $Version"
+                        if ($WhatIf -eq '0') { Install-MSI $OpenJDKInstaller $Arguments }
+                        Get-Content $OpenJDKLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
+                        Remove-Item $OpenJDKLog -ErrorAction SilentlyContinue
+                    }
+                    catch {
+                        Write-Host -ForegroundColor Red "Error installing OpenJDK $OpenJDKPackageClear x64 (Error: $($_.Exception.Message))"
+                        DS_WriteLog 'E' "Error installing OpenJDK $OpenJDKPackageClear x64 (Error: $($_.Exception.Message))" $LogFile
+                    }
+                }
+            }
+            else {
+                Write-Host -ForegroundColor Cyan "No update available for $Product $OpenJDKPackageClear x64"
+            }
+        }
+        if ($CleanUp -eq '1' -and $WhatIf -eq '0') {
+            Remove-Item -LiteralPath (Join-Path (Join-Path $PSScriptRoot $Product) "OpenJDK_x64_$OpenJDKPackageClear.msi") -Force -ErrorAction SilentlyContinue
+            Write-Host -ForegroundColor Green 'CleanUp for OpenJDK install files successfully.'
+        }
+        Write-Output ''
+    }
     #// Mark: Install Open-Shell Menu
     If ($OpenShellMenu -eq 1) {
         $Product = "Open-Shell Menu"
