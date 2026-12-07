@@ -8,7 +8,7 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.33
+  Version:          2.11.34
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
@@ -4811,7 +4811,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.33"
+$eVersion = "2.11.34"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -4825,6 +4825,10 @@ try {
     $versionLine = Get-Content -LiteralPath $RemoteCheckPath | Select-String -Pattern '^\s*Version:\s*\d+(\.\d+){2,3}\s*$' | Select-Object -First 1
     if (-not $versionLine -or $versionLine.Line -notmatch 'Version:\s*(\d+(\.\d+){2,3})') { throw "Could not read the NeverRed version from the GitHub script." }
     $WebVersion = $Matches[1]
+    $runtimeVersionLine = Get-Content -LiteralPath $RemoteCheckPath | Select-String -SimpleMatch '$eVersion =' | Select-Object -First 1
+    if (-not $runtimeVersionLine -or $runtimeVersionLine.Line -notmatch '\$eVersion\s*=\s*["''](\d+(\.\d+){2,3})["'']') { throw "Could not read the runtime version from the GitHub script." }
+    $RemoteRuntimeVersion = $Matches[1]
+    if ([version]$RemoteRuntimeVersion -ne [version]$WebVersion) { throw "GitHub script version mismatch: header is $WebVersion but runtime version is $RemoteRuntimeVersion." }
     $remoteBytes = [System.IO.File]::ReadAllBytes($RemoteCheckPath)
     $blobHeader = [System.Text.Encoding]::ASCII.GetBytes("blob $($remoteBytes.Length)`0")
     $blobPayload = New-Object byte[] ($blobHeader.Length + $remoteBytes.Length)
@@ -5021,7 +5025,8 @@ If (!($NoUpdate)) {
             '    [string]$ESfile,'
             '    [string]$GUIfile,'
             '    [string]$CommitSha,'
-            '    [string]$ExpectedBlobSha'
+            '    [string]$ExpectedBlobSha,'
+            '    [string]$ExpectedVersion'
             ')'
             ''
             '# NeverRed Self Updater'
@@ -5094,6 +5099,12 @@ If (!($NoUpdate)) {
             'try { $ActualBlobSha = ([BitConverter]::ToString($Sha1.ComputeHash($Payload))).Replace("-","").ToLowerInvariant() } finally { $Sha1.Dispose() }'
             'if ($ActualBlobSha -ne $ExpectedBlobSha.ToLowerInvariant()) { Throw "Downloaded NeverRed file does not match the pinned GitHub blob SHA." }'
             'Write-Host "GitHub blob SHA verified." -ForegroundColor Green'
+            '$HeaderVersionLine = Get-Content -LiteralPath $NeverRedNew | Select-String -Pattern ''^\s*Version:\s*\d+(\.\d+){2,3}\s*$'' | Select-Object -First 1'
+            '$RuntimeVersionLine = Get-Content -LiteralPath $NeverRedNew | Select-String -SimpleMatch ''$eVersion ='' | Select-Object -First 1'
+            '$DownloadedHeaderVersion = if ($HeaderVersionLine) { $HeaderVersionLine.Line.Split([char]58)[1].Trim() } else { "" }'
+            '$DownloadedRuntimeVersion = if ($RuntimeVersionLine) { $RuntimeVersionLine.Line.Split([char]34)[1].Trim() } else { "" }'
+            'if ($DownloadedHeaderVersion -ne $ExpectedVersion -or $DownloadedRuntimeVersion -ne $ExpectedVersion) { Throw "Downloaded version mismatch: expected $ExpectedVersion, header $DownloadedHeaderVersion, runtime $DownloadedRuntimeVersion." }'
+            'Write-Host "Downloaded header and runtime versions verified: $ExpectedVersion." -ForegroundColor Green'
             ''
             '# ============================================================================'
             '# Validate PowerShell syntax'
