@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.32
+  Version:          2.11.33
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-07        Run Office Deployment Tool synchronously and capture native exit code directly / Redraw centered ASCII Deyda paper-plane logo with distinct green plane and magenta trails / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
+  2026-12-07        Replace paper-plane approximation with centered ASCII DEYDA CONSULTING wordmark / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
@@ -4811,7 +4811,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.32"
+$eVersion = "2.11.33"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -4913,33 +4913,24 @@ catch {
     # Use a fixed-width banner when the script runs without an interactive console.
 }
 $BannerRows = @(
-    '                                   /\',
-    '                                  /  \',
-    '             ___________________/    \________________',
-    '      ______/                                  ________\____>',
-    '      \_______________________________________/',
-    '                                   \__________/',
-    '                                  //////',
-    '                             //////',
-    '                        //////',
+    'DDDDD  EEEEE  Y   Y  DDDDD   AAAA',
+    'D    D E       Y Y   D    D A    A',
+    'D    D EEEE     Y    D    D AAAAAA',
+    'D    D E        Y    D    D A    A',
+    'DDDDD  EEEEE    Y    DDDDD A    A',
+    '',
+    'C O N S U L T I N G',
+    '',
     'NeverRed - Update your Software, the lazy way',
     'Manuel Winkel - Deyda Consulting GmbH (www.deyda.net)',
     "Version $eVersion"
 )
-$BannerRowIndex = 0
-foreach ($BannerRow in $BannerRows) {
+for ($BannerRowIndex = 0; $BannerRowIndex -lt $BannerRows.Count; $BannerRowIndex++) {
+    $BannerRow = $BannerRows[$BannerRowIndex]
     $BannerLeft = [int][Math]::Max(0,[Math]::Floor(($BannerWidth - $BannerRow.Length) / 2))
     $BannerText = ((' ' * $BannerLeft) + $BannerRow).PadRight($BannerWidth)
-    if ($BannerRowIndex -lt 6) {
-        $BannerColor = 'Green'
-        Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor $BannerColor
-    } elseif ($BannerRowIndex -lt 9) {
-        $BannerColor = 'Magenta'
-        Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor $BannerColor
-    } else {
-        Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor White
-    }
-    $BannerRowIndex++
+    $BannerColor = if ($BannerRowIndex -lt 5) { 'White' } elseif ($BannerRowIndex -eq 6) { 'Magenta' } else { 'White' }
+    Write-Host $BannerText -BackgroundColor DarkGreen -ForegroundColor $BannerColor
 }
 $host.ui.RawUI.WindowTitle = "NeverRed - Update your Software, the lazy way - Manuel Winkel (www.deyda.net) - Version $eVersion  "
 If (Test-Path "$PSScriptRoot\update.ps1" -PathType leaf) {
