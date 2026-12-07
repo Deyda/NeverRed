@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.27
+  Version:          2.11.28
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-07        Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Capture Office Deployment Tool exit codes directly and suppress process-object output / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
+  2026-12-07        Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Preserve FSLogix installers in the extracted release folder / Capture Office Deployment Tool exit codes directly and suppress process-object output / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
@@ -4773,7 +4773,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.27"
+$eVersion = "2.11.28"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -14853,7 +14853,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                         throw "Expected FSLogix installer '$FSLogixExpectedInstaller' is missing from '$($FSLogixReleaseFolder.FullName)'. Installer files were kept for troubleshooting."
                     }
                 }
-                Get-ChildItem -LiteralPath $FSLogixReleaseFolder.FullName -File -ErrorAction Stop | Move-Item -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
+                Get-ChildItem -LiteralPath $FSLogixReleaseFolder.FullName -File -ErrorAction Stop | Copy-Item -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
                 foreach ($FSLogixExpectedInstaller in $FSLogixExpectedInstallers) {
                     if (-not (Test-Path -LiteralPath (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" $FSLogixExpectedInstaller) -PathType Leaf)) {
                         throw "FSLogix installer '$FSLogixExpectedInstaller' was not staged in '$PSScriptRoot\$Product\$MSFSLogixChannelClear'. The release archive was kept for troubleshooting."
@@ -14861,7 +14861,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 }
                 Complete-PendingDownloadVersion -DestinationFolder "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -DownloadedFile (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'FSLogixAppsSetup.exe')
                 Remove-Item -LiteralPath "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$Source" -Force -ErrorAction SilentlyContinue
-                Remove-Item -LiteralPath $FSLogixExtractedFolder.FullName -Force -Recurse -ErrorAction SilentlyContinue
+                Write-Host "Kept extracted FSLogix installers in $($FSLogixExtractedFolder.FullName)"
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -14880,7 +14880,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 }
                 Move-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\fslogix.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction SilentlyContinue
                 Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\README.txt" -Force -Recurse
-                Remove-Item -Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear\$FolderPath" -Force -Recurse
+                # Keep the extracted archive folder and its installer files for install and troubleshooting.
             }
             Write-Host -ForegroundColor Green "Copy of the new ADMX files version $Version finished!"
             Write-Output ""
