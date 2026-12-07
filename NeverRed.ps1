@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.29
+  Version:          2.11.30
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-07        Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
+  2026-12-07        Skip redundant FSLogix ADMX copy when source already is the Production target / Center console banner and add ASCII Deyda mark / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
@@ -4803,7 +4803,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.29"
+$eVersion = "2.11.30"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -14911,8 +14911,14 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 if (-not $FSLogixAdmxSource -or -not $FSLogixAdmlSource) {
                     throw "FSLogix policy templates fslogix.admx and en-US\fslogix.adml were not found in the extracted archive. Files were kept for troubleshooting."
                 }
-                Copy-Item -LiteralPath $FSLogixAdmxSource.FullName -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear\fslogix.admx" -Force -ErrorAction Stop
-                Copy-Item -LiteralPath $FSLogixAdmlSource.FullName -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear\fslogix.adml" -Force -ErrorAction Stop
+                $FSLogixAdmxTarget = Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'fslogix.admx'
+                $FSLogixAdmlTarget = Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" 'fslogix.adml'
+                if (-not [string]::Equals([System.IO.Path]::GetFullPath($FSLogixAdmxSource.FullName),[System.IO.Path]::GetFullPath($FSLogixAdmxTarget),[System.StringComparison]::OrdinalIgnoreCase)) {
+                    Copy-Item -LiteralPath $FSLogixAdmxSource.FullName -Destination $FSLogixAdmxTarget -Force -ErrorAction Stop
+                }
+                if (-not [string]::Equals([System.IO.Path]::GetFullPath($FSLogixAdmlSource.FullName),[System.IO.Path]::GetFullPath($FSLogixAdmlTarget),[System.StringComparison]::OrdinalIgnoreCase)) {
+                    Copy-Item -LiteralPath $FSLogixAdmlSource.FullName -Destination $FSLogixAdmlTarget -Force -ErrorAction Stop
+                }
                 foreach ($FSLogixExpectedInstaller in $FSLogixExpectedInstallers) {
                     Copy-Item -LiteralPath (Join-Path $FSLogixReleaseFolder.FullName $FSLogixExpectedInstaller) -Destination "$PSScriptRoot\$Product\$MSFSLogixChannelClear" -Force -ErrorAction Stop
                     if (-not (Test-Path -LiteralPath (Join-Path "$PSScriptRoot\$Product\$MSFSLogixChannelClear" $FSLogixExpectedInstaller) -PathType Leaf)) {
