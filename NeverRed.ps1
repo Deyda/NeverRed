@@ -8,12 +8,13 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.25
+  Version:          2.11.26
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version / Version 2.11.16: Filter only known Evergreen SHA256 hash download warnings caused by unsupported Invoke-WebRequest parameters
+  2026-12-07        Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path
+  2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
   2026-12-03        Issue #107 Teams install correction / Issue #105: Teams Meeting-AddIn correction / Issue #56: Excel startmenu cleanup solved / Issue #97 and #94: XML-file for M365 installation solved / correction Edge detection / Fix FSLogix version detection / Guard TreeSize Free on Windows Server / Update Autodesk DWG TrueView to 2027
   2026-12-02        Gui refresh / Issue #141 & #142 M365 Installation solved / Issue #143 Teams 2 Installation solved / Issue #139 Change package deletetion
@@ -4778,7 +4779,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.25"
+$eVersion = "2.11.26"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -23548,12 +23549,16 @@ If ($Install -eq "1") {
                     $TeamsAddinMsiName = if ($MSTeamsNewArchitectureClear -eq 'x86') { 'MicrosoftTeamsMeetingAddinInstallerx86.msi' } else { 'MicrosoftTeamsMeetingAddinInstaller.msi' }
                     $TeamsAddinMsi = if ($TeamsPackageFolder) { Join-Path $TeamsPackageFolder.FullName $TeamsAddinMsiName }
                     if (-not $TeamsAddinMsi -or -not (Test-Path -LiteralPath $TeamsAddinMsi -PathType Leaf)) { throw "Bundled Teams Meeting Add-in MSI '$TeamsAddinMsiName' was not found in the installed Teams package." }
-                    $TeamsAddinTarget = 'C:\Windows\Microsoft\TeamsMeetingAddin'
+                    $TeamsAddinPublisher = Get-AppLockerFileInformation -Path $TeamsAddinMsi -ErrorAction Stop | Select-Object -ExpandProperty Publisher
+                    $TeamsAddinVersion = [string]$TeamsAddinPublisher.BinaryVersion
+                    if ($TeamsAddinVersion -notmatch '^\d+(\.\d+){2,3}$') { throw "Could not determine a valid Teams Meeting Add-in version from $TeamsAddinMsi." }
+                    $TeamsAddinRoot = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\TeamsMeetingAdd-in'
+                    $TeamsAddinTarget = Join-Path $TeamsAddinRoot $TeamsAddinVersion
                     $TeamsAddinInstall = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i',"`"$TeamsAddinMsi`"",'Reboot=ReallySuppress','ALLUSERS=1',"TARGETDIR=`"$TeamsAddinTarget`"",'/qn') -Wait -PassThru -NoNewWindow -ErrorAction Stop
                     if ($TeamsAddinInstall.ExitCode -notin @(0,3010,1638,1641)) { throw "Teams Meeting Add-in MSI failed with exit code $($TeamsAddinInstall.ExitCode)." }
                     $appX64DLL = Get-ChildItem -LiteralPath (Join-Path $TeamsAddinTarget 'x64') -Filter 'Microsoft.Teams.AddinLoader.dll' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
                     $appX86DLL = Get-ChildItem -LiteralPath (Join-Path $TeamsAddinTarget 'x86') -Filter 'Microsoft.Teams.AddinLoader.dll' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-                    if (-not (Test-Path -LiteralPath $TeamsAddinTarget -PathType Container) -or (-not $appX64DLL -and -not $appX86DLL)) { throw "Teams Meeting Add-in MSI exited successfully, but the add-in files are missing from $TeamsAddinTarget." }
+                    if (-not (Test-Path -LiteralPath $TeamsAddinTarget -PathType Container) -or (-not $appX64DLL -and -not $appX86DLL)) { throw "Teams Meeting Add-in MSI exited successfully, but the expected add-in files are missing from $TeamsAddinTarget. Verify the MSI log and TARGETDIR." }
                     if ($WhatIf -eq '0') {
                         foreach ($dll in @($appX64DLL,$appX86DLL) | Where-Object { $_ }) {
                             $regsvr = if ($dll -like '*\x64\*') { "$env:WinDir\System32\regsvr32.exe" } else { "$env:WinDir\SysWOW64\regsvr32.exe" }
