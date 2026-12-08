@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.50
+  Version:          2.11.51
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Set script version to 2.11.50
+  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Set script version to 2.11.51
   2026-12-07        Prevent self-update loop by validating GitHub header/runtime version and downloaded/installed files / Replace paper-plane approximation with centered ASCII DEYDA CONSULTING wordmark / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Simplify centered DEYDA CONSULTING console wordmark / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Color DEYDA CONSULTING ASCII wordmark Magenta / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation / Remove DEYDA CONSULTING wordmark from console banner
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -649,6 +649,41 @@ Function Get-WinRARRelease {
     return $null
 }
 
+Function ConvertTo-NeverRedComparableVersion {
+    [CmdletBinding()]
+    Param ([AllowNull()][string]$Version)
+    if ([string]::IsNullOrWhiteSpace($Version)) { return $null }
+    $Match = [regex]::Match($Version.Trim(), '^(?<Numeric>\d+(?:\.\d+){1,3})$')
+    if (-not $Match.Success) { return $null }
+    $Parts = @($Match.Groups['Numeric'].Value.Split('.'))
+    while ($Parts.Count -lt 4) { $Parts += '0' }
+    try { return [version]($Parts -join '.') } catch { return $null }
+}
+
+Function Get-MicrosoftPowerBIReportBuilderRelease {
+    [CmdletBinding()]
+    Param ()
+    $DownloadPage = 'https://www.microsoft.com/en-us/download/details.aspx?id=105942&lc=1033'
+    try {
+        $Page = Invoke-WebRequest -UseBasicParsing -Uri $DownloadPage -TimeoutSec 30 -ErrorAction Stop
+        $Html = [string]$Page.Content -replace '\\/', '/'
+        $PlainText = [System.Net.WebUtility]::HtmlDecode([regex]::Replace($Html, '<[^>]+>', ' '))
+        $VersionMatch = [regex]::Match($PlainText, '(?i)\bVersion\s*:\s*(?<Version>\d+(?:\.\d+){1,3})')
+        $UriMatch = [regex]::Match($Html, '(?i)https?://download\.microsoft\.com/download/[^"''<>\s]+PowerBIReportBuilder\.msi(?:\?[^"''<>\s]*)?')
+        if ($VersionMatch.Success -and $UriMatch.Success) {
+            return [pscustomobject]@{ Version = $VersionMatch.Groups['Version'].Value; URI = [System.Net.WebUtility]::HtmlDecode($UriMatch.Value) }
+        }
+    }
+    catch { Write-Verbose "Could not resolve Power BI Report Builder from Microsoft Download Center: $($_.Exception.Message)" }
+    try {
+        $Fallback = @(Get-NevergreenApp -Name MicrosoftPowerBIReportBuilder -ErrorAction SilentlyContinue | Where-Object {
+            $_.Version -match '^\d+(?:\.\d+){1,3}$' -and $_.Uri -match '(?i)^https?://.+\.msi(?:\?.*)?$'
+        } | Select-Object -First 1)
+        if ($Fallback.Count -gt 0) { return [pscustomobject]@{ Version = [string]$Fallback[0].Version; URI = [string]$Fallback[0].Uri } }
+    }
+    catch { Write-Verbose "Power BI Report Builder Evergreen fallback failed: $($_.Exception.Message)" }
+    return $null
+}
 Function Get-VMwareToolsRelease {
     [CmdletBinding()]
     Param ([Parameter(Mandatory=$true)][ValidateSet('x64','arm')][string]$Architecture)
@@ -5115,7 +5150,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.50"
+$eVersion = "2.11.51"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -11257,7 +11292,15 @@ If ($Download -eq "1") {
 
     function Invoke-NeverRedEvergreenUpdate {
         $EvergreenUpdateWarnings = @()
-        Update-Evergreen -WarningAction SilentlyContinue -WarningVariable EvergreenUpdateWarnings
+        $EvergreenUpdateMessages = @()
+        $EvergreenUpdateError = $null
+        try {
+            Update-Evergreen -WarningAction SilentlyContinue -WarningVariable EvergreenUpdateWarnings -InformationVariable EvergreenUpdateMessages -ErrorAction Stop
+        }
+        catch {
+            $EvergreenUpdateError = $_
+            Write-Host -ForegroundColor Red "Evergreen apps cache update failed: $($_.Exception.Message)"
+        }
 
         foreach ($EvergreenUpdateWarning in $EvergreenUpdateWarnings) {
             $WarningMessage = if ($EvergreenUpdateWarning -is [System.Management.Automation.WarningRecord]) {
@@ -11267,14 +11310,20 @@ If ($Download -eq "1") {
                 [string]$EvergreenUpdateWarning
             }
 
-            # Evergreen may pass Invoke-WebRequest parameters unsupported by the active PowerShell
-            # version while retrieving its optional SHA256 hash file. It then continues cache validation
-            # and synchronization. Suppress only these known compatibility warnings; retain all others.
+            # The SHA CSV request can use an Invoke-WebRequest parameter unavailable in Windows PowerShell 5.1.
+            # Keep unrelated warnings visible; Update-Evergreen separately validates the downloaded release ZIP.
             $KnownParameterCompatibilityWarning = $WarningMessage -match '(?i)(?:parameter cannot be found|no parameter.{0,40}found|kein parameter gefunden|does not contain a parameter).{0,160}\b(?:Resume|OperationTimeoutSeconds|Method)\b'
-            if (-not $KnownParameterCompatibilityWarning) {
-                Write-Warning $WarningMessage
-            }
+            if (-not $KnownParameterCompatibilityWarning) { Write-Warning $WarningMessage }
         }
+
+        $EvergreenUpdateText = ($EvergreenUpdateMessages | ForEach-Object {
+            if ($_ -is [System.Management.Automation.InformationRecord]) { [string]$_.MessageData } else { [string]$_ }
+        }) -join ([Environment]::NewLine)
+        $EvergreenUpdateSucceeded = $EvergreenUpdateText -match '(?i)(?:Update complete:\s*v?\d|Local cache matches release version\.|Evergreen apps are up to date\.)'
+        if (-not $EvergreenUpdateSucceeded -and -not $EvergreenUpdateError) {
+            Write-Host -ForegroundColor Yellow "Evergreen did not report a completed sync or current cache version."
+        }
+        return [bool]$EvergreenUpdateSucceeded
     }
     If (!($NoPSModuleCheck)) {
         #// Mark: Install / Update PowerShell module
@@ -11295,7 +11344,7 @@ If ($Download -eq "1") {
             $ea = $estringver | Select-Object Moduleversion -ExpandProperty Moduleversion
             Write-Host -ForegroundColor Green "Install Evergreen module done. Version"$ea
             Write-Output ""
-            Invoke-NeverRedEvergreenUpdate
+            $EvergreenUpdateSucceeded = Invoke-NeverRedEvergreenUpdate
             # Check Evergreen application cache
             $EvergreenCache = "$env:LOCALAPPDATA\Evergreen"
             $EvergreenApps = "$EvergreenCache\Apps"
@@ -11355,7 +11404,12 @@ if (Test-Path -LiteralPath $EvergreenCacheVersionFile) {
     $EvergreenCacheVersion = (Get-Content -LiteralPath $EvergreenCacheVersionFile -Raw -ErrorAction SilentlyContinue).Trim()
     if (-not $EvergreenCacheVersion) { $EvergreenCacheVersion = "unknown" }
 }
-Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+if ($EvergreenUpdateSucceeded) {
+    Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+}
+else {
+    Write-Host -ForegroundColor Yellow ("Using existing Evergreen cache; latest sync was not confirmed. Cache version: {0}" -f $EvergreenCacheVersion)
+}
 Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initialized"
             }
             else {
@@ -11376,7 +11430,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             if ([version]"$ea" -ge [version]"$eb") {
                 Write-Host -ForegroundColor Green "Installed Evergreen module version is up to date."
                 Write-Output ""
-                Invoke-NeverRedEvergreenUpdate
+                $EvergreenUpdateSucceeded = Invoke-NeverRedEvergreenUpdate
                 # Check Evergreen application cache
                 $EvergreenCache = "$env:LOCALAPPDATA\Evergreen"
                 $EvergreenApps = "$EvergreenCache\Apps"
@@ -11436,7 +11490,12 @@ if (Test-Path -LiteralPath $EvergreenCacheVersionFile) {
     $EvergreenCacheVersion = (Get-Content -LiteralPath $EvergreenCacheVersionFile -Raw -ErrorAction SilentlyContinue).Trim()
     if (-not $EvergreenCacheVersion) { $EvergreenCacheVersion = "unknown" }
 }
-Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+if ($EvergreenUpdateSucceeded) {
+    Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+}
+else {
+    Write-Host -ForegroundColor Yellow ("Using existing Evergreen cache; latest sync was not confirmed. Cache version: {0}" -f $EvergreenCacheVersion)
+}
 Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initialized"
                 }
                 else {
@@ -11454,7 +11513,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 $ea = $estringver | Select-Object Moduleversion -ExpandProperty Moduleversion
                 Write-Host -ForegroundColor Green "Update Evergreen module done. Version"$ea
                 Write-Output ""
-                Invoke-NeverRedEvergreenUpdate
+                $EvergreenUpdateSucceeded = Invoke-NeverRedEvergreenUpdate
                 # Check Evergreen application cache
                 $EvergreenCache = "$env:LOCALAPPDATA\Evergreen"
                 $EvergreenApps = "$EvergreenCache\Apps"
@@ -11514,7 +11573,12 @@ if (Test-Path -LiteralPath $EvergreenCacheVersionFile) {
     $EvergreenCacheVersion = (Get-Content -LiteralPath $EvergreenCacheVersionFile -Raw -ErrorAction SilentlyContinue).Trim()
     if (-not $EvergreenCacheVersion) { $EvergreenCacheVersion = "unknown" }
 }
-Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+if ($EvergreenUpdateSucceeded) {
+    Write-Host -BackgroundColor Black -ForegroundColor Green ("Evergreen apps cache check/sync completed. Local cache version: {0}" -f $EvergreenCacheVersion)
+}
+else {
+    Write-Host -ForegroundColor Yellow ("Using existing Evergreen cache; latest sync was not confirmed. Cache version: {0}" -f $EvergreenCacheVersion)
+}
 Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initialized"
                 }
                 else {
@@ -14806,10 +14870,12 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         $Source = "$PackageName" + "$MSAzureDataStudioChannelClear" + "-$MSAzureDataStudioPlatformClear" + "." + "$InstallerType"
         $VersionPath = "$PSScriptRoot\$Product\Version_" + "$MSAzureDataStudioChannelClear" + "-$MSAzureDataStudioPlatformClear" + ".txt"
         $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
+        $AzureDataStudioTargetCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$Version)
+        $AzureDataStudioCurrentCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$CurrentVersion)
         Write-Host -ForegroundColor Magenta "Download $Product $MSAzureDataStudioChannelClear $MSAzureDataStudioArchitectureClear $MSAzureDataStudioModeClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ($AzureDataStudioTargetCompare -and (-not $AzureDataStudioCurrentCompare -or $AzureDataStudioCurrentCompare -lt $AzureDataStudioTargetCompare)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15680,56 +15746,23 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     If ($MSPowerBIReportBuilder -eq 1) {
         $Product = "Microsoft Power BI Report Builder"
         $PackageName = "PBIReportBuilderSetup"
-        $MSPowerBIReportBuilderD = Get-NevergreenApp -Name MicrosoftPowerBIReportBuilder
-        $Version = $MSPowerBIReportBuilderD.Version
-        $URL = $MSPowerBIReportBuilderD.uri
-        Add-Content -Path "$FWFile" -Value "$URL"
+        $MSPowerBIReportBuilderD = Get-MicrosoftPowerBIReportBuilderRelease
+        $Version = if ($MSPowerBIReportBuilderD) { [string]$MSPowerBIReportBuilderD.Version } else { $null }
+        $URL = if ($MSPowerBIReportBuilderD) { [string]$MSPowerBIReportBuilderD.URI } else { $null }
+        $PowerBIURLIsValid = $URL -match '(?i)^https?://download\.microsoft\.com/.+PowerBIReportBuilder\.msi(?:\?.*)?$'
+        If ($PowerBIURLIsValid) { Add-Content -Path "$FWFile" -Value "$URL" }
         $InstallerType = "msi"
         $Source = "$PackageName" + "." + "$InstallerType"
         $VersionPath = "$PSScriptRoot\$Product\Version.txt"
         $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
-        $CurrentPowerBISplit = $CurrentVersion.split(".")
-        $CurrentPowerBIStrings = ([regex]::Matches($CurrentVersion, "\." )).count
-        $CurrentPowerBIStringSecond = ([regex]::Matches($CurrentPowerBISplit[2], "." )).count
-        Switch ($CurrentPowerBIStringSecond) {
-            4 {
-                $CurrentPowerBISplit[2] = "0" + $CurrentPowerBISplit[2]
-            }
-        }
-        Switch ($CurrentPowerBIStrings) {
-            1 {
-                $NewCurrentVersion = $CurrentPowerBISplit[0] + "." + $CurrentPowerBISplit[1]
-            }
-            2 {
-                $NewCurrentVersion = $CurrentPowerBISplit[0] + "." + $CurrentPowerBISplit[1] + "." + $CurrentPowerBISplit[2]
-            }
-            3 {
-                $NewCurrentVersion = $CurrentPowerBISplit[0] + "." + $CurrentPowerBISplit[1] + "." + $CurrentPowerBISplit[2] + "." + $CurrentPowerBISplit[3]
-            }
-        }
-        $PowerBISplit = $Version.split(".")
-        $PowerBIStrings = ([regex]::Matches($Version, "\." )).count
-        $PowerBIStringSecond = ([regex]::Matches($PowerBISplit[2], "." )).count
-        Switch ($PowerBIStringSecond) {
-            4 {
-                $PowerBISplit[2] = "0" + $PowerBISplit[2]
-            }
-        }
-        Switch ($PowerBIStrings) {
-            1 {
-                $NewVersion = $PowerBISplit[0] + "." + $PowerBISplit[1]
-            }
-            2 {
-                $NewVersion = $PowerBISplit[0] + "." + $PowerBISplit[1] + "." + $PowerBISplit[2]
-            }
-            3 {
-                $NewVersion = $PowerBISplit[0] + "." + $PowerBISplit[1] + "." + $PowerBISplit[2] + "." + $PowerBISplit[3]
-            }
-        }
+        $NewCurrentVersion = [string]$CurrentVersion
+        $NewVersion = [string]$Version
+        $PowerBICurrentCompare = ConvertTo-NeverRedComparableVersion -Version $NewCurrentVersion
+        $PowerBITargetCompare = ConvertTo-NeverRedComparableVersion -Version $NewVersion
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $NewVersion"
         Write-Host "Current Version:  $NewCurrentVersion"
-        If ($NewCurrentVersion -lt $NewVersion) {
+        If ($PowerBITargetCompare -and $PowerBIURLIsValid -and (-not $PowerBICurrentCompare -or $PowerBICurrentCompare -lt $PowerBITargetCompare)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -15754,6 +15787,10 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Stop-Transcript | Out-Null
             }
             Write-Host -ForegroundColor Green "Download of the new version $NewVersion finished!"
+            Write-Output ""
+        }
+        ElseIf (-not $PowerBITargetCompare -or -not $PowerBIURLIsValid) {
+            Write-Host -ForegroundColor Yellow "Could not resolve a valid Power BI Report Builder version and MSI URL; skipping."
             Write-Output ""
         }
         Else {
@@ -16330,10 +16367,12 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         $Source = "$PackageName" + "$MSVisualStudioCodeChannelClear" + "-$MSVisualStudioCodePlatformClear" + "." + "$InstallerType"
         $VersionPath = "$PSScriptRoot\$Product\Version_" + "$MSVisualStudioCodeChannelClear" + "-$MSVisualStudioCodePlatformClear" + ".txt"
         $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
+        $MSVisualStudioCodeTargetCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$Version)
+        $MSVisualStudioCodeCurrentCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$CurrentVersion)
         Write-Host -ForegroundColor Magenta "Download $Product $MSVisualStudioCodeChannelClear channel $MSVisualStudioCodeArchitectureClear $MSVisualStudioCodeModeClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ($MSVisualStudioCodeTargetCompare -and (-not $MSVisualStudioCodeCurrentCompare -or $MSVisualStudioCodeCurrentCompare -lt $MSVisualStudioCodeTargetCompare)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -22116,7 +22155,9 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product $MSAzureDataStudioChannelClear $MSAzureDataStudioArchitectureClear $MSAzureDataStudioModeClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $MSAzureDataStudioV"
-        If ($MSAzureDataStudioV -ne $Version) {
+        $MSAzureDataStudioTargetCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$Version)
+        $MSAzureDataStudioInstalledCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$MSAzureDataStudioV)
+        If ($MSAzureDataStudioTargetCompare -and (-not $MSAzureDataStudioInstalledCompare -or $MSAzureDataStudioInstalledCompare -lt $MSAzureDataStudioTargetCompare)) {
             Write-Host -ForegroundColor Green "Update available"
             DS_WriteLog "I" "Install $Product $Product $MSAzureDataStudioChannelClear $MSAzureDataStudioArchitectureClear $MSAzureDataStudioModeClear" $LogFile
             $Options = @(
@@ -24183,7 +24224,9 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product $MSVisualStudioCodeChannelClear channel $MSVisualStudioCodeArchitectureClear $MSVisualStudioCodeModeClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $MSVisualStudioCodeV"
-        If ($MSVisualStudioCodeV -ne $Version) {
+        $MSVisualStudioCodeTargetCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$Version)
+        $MSVisualStudioCodeInstalledCompare = ConvertTo-NeverRedComparableVersion -Version ([string]$MSVisualStudioCodeV)
+        If ($MSVisualStudioCodeTargetCompare -and (-not $MSVisualStudioCodeInstalledCompare -or $MSVisualStudioCodeInstalledCompare -lt $MSVisualStudioCodeTargetCompare)) {
             Write-Host -ForegroundColor Green "Update available"
             DS_WriteLog "I" "Install $Product $Product $MSVisualStudioCodeChannelClear channel $MSVisualStudioCodeArchitectureClear $MSVisualStudioCodeModeClear" $LogFile
             $Options = @(
