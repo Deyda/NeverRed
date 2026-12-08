@@ -8,13 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.44
+  Version:          2.11.50
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Set script version to 2.11.43
- / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Set script version to 2.11.44
+  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Set script version to 2.11.50
   2026-12-07        Prevent self-update loop by validating GitHub header/runtime version and downloaded/installed files / Replace paper-plane approximation with centered ASCII DEYDA CONSULTING wordmark / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Simplify centered DEYDA CONSULTING console wordmark / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Color DEYDA CONSULTING ASCII wordmark Magenta / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation / Remove DEYDA CONSULTING wordmark from console banner
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -559,10 +558,141 @@ Function Get-OpenJDKRelease {
     }
 
     $Release = @(Get-EvergreenApp -Name $EvergreenName | Where-Object {
-        $_.Architecture -eq 'x64' -and $_.Type -eq 'msi' -and -not [string]::IsNullOrWhiteSpace([string]$_.Uri)
-    } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+        $AssetUri = [string]$_.Uri
+        $_.Architecture -eq 'x64' -and $_.Version -match '^\d+(\.\d+){2,3}(\+\d+)?$' -and $AssetUri -match '(?i)windows-x64.*\.msi(?:\?.*)?$'
+    } | Sort-Object { try { [version]((ConvertTo-OpenJDKDisplayVersion -Version ([string]$_.Version))) } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
     if (-not $Release) { return $null }
-    return [pscustomobject]@{ Version = [string]$Release[0].Version; Uri = [string]$Release[0].Uri; LocalPath = $null }
+    return [pscustomobject]@{ Version = (ConvertTo-OpenJDKDisplayVersion -Version ([string]$Release[0].Version)); Uri = [string]$Release[0].Uri; LocalPath = $null }
+}
+
+# Normalize Microsoft OpenJDK build notation to match the MSI registry version.
+Function ConvertTo-OpenJDKDisplayVersion {
+    [CmdletBinding()]
+    Param ([Parameter(Mandatory=$true)][string]$Version)
+
+    return ($Version.Trim() -replace '\+', '0')
+}
+
+# Compare Microsoft OpenJDK versions after normalizing the build notation.
+Function Compare-OpenJDKVersion {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)][string]$LeftVersion,
+        [Parameter(Mandatory=$true)][string]$RightVersion
+    )
+
+    $NormalizedLeft = ConvertTo-OpenJDKDisplayVersion -Version $LeftVersion
+    $NormalizedRight = ConvertTo-OpenJDKDisplayVersion -Version $RightVersion
+    return ([version]$NormalizedLeft).CompareTo([version]$NormalizedRight)
+}
+
+# Return the latest x64 OpenWebStart release asset from the current Evergreen app name.
+Function Get-OpenWebStartRelease {
+    [CmdletBinding()]
+    Param ()
+
+    $Release = @(Get-EvergreenApp -Name KarakunOpenWebStart -ErrorAction SilentlyContinue | Where-Object {
+        $_.Version -match '^\d+(\.\d+){1,4}$' -and $_.Uri -match '(?i)(OpenWebStart|ows).*windows-x64.*\.exe(?:\?.*)?$'
+    } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+    if ($Release) { return [pscustomobject]@{ Version = [string]$Release[0].Version; Uri = [string]$Release[0].Uri } }
+
+    # Evergreen may be missing or stale in the locally installed manifest cache.
+    try {
+        $GitHubRelease = Invoke-RestMethod -Uri 'https://api.github.com/repos/karakun/OpenWebStart/releases/latest' -Headers @{ 'User-Agent' = 'NeverRed' } -ErrorAction Stop
+        $Asset = @($GitHubRelease.assets | Where-Object { $_.name -match '(?i)windows-x64.*\.exe$' } | Select-Object -First 1)
+        $VersionMatch = [regex]::Match([string]$GitHubRelease.tag_name, '(\d+(\.\d+){1,4})')
+        if ($Asset.Count -gt 0 -and $VersionMatch.Success -and -not [string]::IsNullOrWhiteSpace([string]$Asset[0].browser_download_url)) {
+            return [pscustomobject]@{ Version = $VersionMatch.Groups[1].Value; Uri = [string]$Asset[0].browser_download_url }
+        }
+    }
+    catch { Write-Verbose "OpenWebStart GitHub release fallback failed: $($_.Exception.Message)" }
+    return $null
+}
+
+Function Get-WinRARRelease {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)][ValidateSet('x86','x64')][string]$Architecture,
+        [Parameter(Mandatory=$true)][ValidateSet('Stable','Beta')][string]$Channel,
+        [Parameter(Mandatory=$true)][string]$Language
+    )
+
+    try {
+        $Page = Invoke-WebRequest -UseBasicParsing -Uri 'https://www.rarlab.com/download.htm' -ErrorAction Stop
+        $Rows = [regex]::Matches([string]$Page.Content, '(?is)<tr\b[^>]*>.*?</tr>')
+        foreach ($RowMatch in $Rows) {
+            $Row = $RowMatch.Value
+            $PlainText = [System.Net.WebUtility]::HtmlDecode(($Row -replace '(?is)<[^>]+>', ' ')) -replace '\s+', ' '
+            if ($PlainText -notmatch ('(?i)^\s*' + [regex]::Escape($Language) + '\b')) { continue }
+            $IsBetaRow = $PlainText -match '(?i)\bbeta\b'
+            if (($Channel -eq 'Beta') -ne $IsBetaRow) { continue }
+
+            $LinkPattern = if ($Architecture -eq 'x64') { '(?is)<a\b[^>]*href=["''](?<Href>[^"'']+)["''][^>]*>\s*64-bit version\s*</a>' } else { '(?is)<a\b[^>]*href=["''](?<Href>[^"'']+)["''][^>]*>\s*32-bit version\s*</a>' }
+            $LinkMatch = [regex]::Match($Row, $LinkPattern)
+            if (-not $LinkMatch.Success) { continue }
+
+            $VersionMatch = [regex]::Match($PlainText, '(?i)(?<Version>\d+\.\d+(?:\s+beta\s+\d+)?)\s*$')
+            if (-not $VersionMatch.Success) { continue }
+
+            $DownloadUri = $LinkMatch.Groups['Href'].Value
+            if ($DownloadUri -notmatch '^https?://') { $DownloadUri = 'https://www.rarlab.com' + $DownloadUri }
+            return [pscustomobject]@{
+                Version = ($VersionMatch.Groups['Version'].Value -replace '(?i)\s+beta\s+', ' beta ')
+                URI = $DownloadUri
+                Architecture = $Architecture
+                Channel = $Channel
+                Language = $Language
+            }
+        }
+    }
+    catch { Write-Verbose "Failed to resolve WinRAR metadata: $($_.Exception.Message)" }
+    return $null
+}
+
+Function Get-VMwareToolsRelease {
+    [CmdletBinding()]
+    Param ([Parameter(Mandatory=$true)][ValidateSet('x64','arm')][string]$Architecture)
+
+    # Prefer Evergreen when it returns complete metadata; some module/cache combinations currently leave the version fields empty.
+    $EvergreenRelease = @(Get-EvergreenApp -Name VMwareTools -ErrorAction SilentlyContinue | Where-Object {
+        $_.Architecture -eq $Architecture -and $_.Version -match '^\d+(\.\d+){1,3}$' -and $_.Uri -match '(?i)VMware-tools-\d+(?:\.\d+)+-\d+-.*\.exe$'
+    } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+    if ($EvergreenRelease.Count -gt 0) {
+        return [pscustomobject]@{ Version = [string]$EvergreenRelease[0].Version; URI = [string]$EvergreenRelease[0].Uri; Architecture = $Architecture }
+    }
+
+    try {
+        $Feed = Invoke-WebRequest -UseBasicParsing -Uri 'https://packages-prod.broadcom.com/tools/versions' -ErrorAction Stop
+        $Candidates = foreach ($Line in ([string]$Feed.Content -split "`r?`n")) {
+            $Line = $Line.Trim()
+            if (-not $Line -or $Line.StartsWith('#')) { continue }
+            $Fields = @($Line -split '\s+')
+            if ($Fields.Count -lt 5 -or $Fields[3] -notmatch '^\d+(\.\d+){1,3}$' -or $Fields[4] -notmatch '^\d+$') { continue }
+            try {
+                [pscustomobject]@{ Version = [string]$Fields[3]; Build = [string]$Fields[4]; VersionObject = [version]$Fields[3] }
+            }
+            catch { }
+        }
+        $Latest = $Candidates | Sort-Object @{ Expression = { $_.VersionObject }; Descending = $true }, @{ Expression = { [long]$_.Build }; Descending = $true } | Select-Object -First 1
+        if ($Latest) {
+            $Processor = if ($Architecture -eq 'arm') { 'arm' } else { 'x64' }
+            $Uri = "https://packages-prod.broadcom.com/tools/releases/latest/windows/$Architecture/VMware-tools-$($Latest.Version)-$($Latest.Build)-$Processor.exe"
+            return [pscustomobject]@{ Version = $Latest.Version; URI = $Uri; Architecture = $Architecture; Build = $Latest.Build }
+        }
+    }
+    catch { Write-Verbose "Failed to resolve VMware Tools metadata from Broadcom: $($_.Exception.Message)" }
+    return $null
+}
+
+Function ConvertTo-WinRARComparableVersion {
+    [CmdletBinding()]
+    Param ([Parameter(Mandatory=$true)][string]$Version)
+
+    $Match = [regex]::Match($Version.Trim(), '^(?<Major>\d+)\.(?<Minor>\d+)(?:\s+beta\s+(?<Beta>\d+))?$', 'IgnoreCase')
+    if (-not $Match.Success) { throw "Invalid WinRAR version: $Version" }
+    $Stage = if ($Match.Groups['Beta'].Success) { 1 } else { 0 }
+    $Build = if ($Match.Groups['Beta'].Success) { [int]$Match.Groups['Beta'].Value } else { 0 }
+    return [version]("{0}.{1}.{2}.{3}" -f $Match.Groups['Major'].Value, $Match.Groups['Minor'].Value, $Stage, $Build)
 }
 
 # Read the installed OpenJDK or Temurin version for x64.
@@ -588,7 +718,10 @@ Function Get-OpenJDKInstalledVersion {
             $Build = if ($Matches[2]) { $Matches[2] } else { '0' }
             $RawVersion = "8.0.$($Matches[1]).$Build"
         }
-        try { [pscustomobject]@{ Text = $RawVersion; Value = [version]$RawVersion } } catch { }
+        try {
+            $RawVersion = ConvertTo-OpenJDKDisplayVersion -Version $RawVersion
+            [pscustomobject]@{ Text = $RawVersion; Value = [version]$RawVersion }
+        } catch { }
     }
     $Best = $Versions | Sort-Object Value -Descending | Select-Object -First 1
     if ($Best) { return $Best.Text }
@@ -1109,25 +1242,24 @@ Function Get-Screenpresso {
     [OutputType([System.Management.Automation.PSObject])]
     [CmdletBinding()]
     Param ()
-        $url = "https://www.screenpresso.com/download/"
-    Try {
-        $webRequest = Invoke-WebRequest -UseBasicParsing -Uri $url -ErrorAction SilentlyContinue
-    }
-    Catch {
-        Throw "Failed to connect to URL: $url with error $_."
-        Break
-    }
-    Finally {
-        $regexAppVersion = "Enterprise deployment \(.*\)<"
-        $webVersion = $webRequest.RawContent | Select-String -Pattern $regexAppVersion -AllMatches | ForEach-Object { $_.Matches.Value } | Select-Object -First 1
-        $appVersion = $webVersion.Split("(")[1].Split(")")[0]
-        $x64 = "https://www.screenpresso.com/binaries/releases/stable/dotnet47/ScreenpressoSetup.msi"
+    $ReleaseListUrl = 'https://www.screenpresso.com/releases/'
+    try {
+        $ReleaseList = Invoke-WebRequest -UseBasicParsing -Uri $ReleaseListUrl -ErrorAction Stop
+        $ReleaseLinkMatch = [regex]::Match([string]$ReleaseList.Content, '(?i)href=["''][^"'']*/releases/screenpresso-(?<Slug>\d+(?:-\d+){1,3})/?["'']')
+        if (-not $ReleaseLinkMatch.Success) { return $null }
 
-        $PSObjectx64 = [PSCustomObject] @{
-        Version      = $appVersion
-        URI          = $x64
-        }
-        Write-Output -InputObject $PSObjectx64
+        $ReleaseSlug = $ReleaseLinkMatch.Groups['Slug'].Value
+        $AppVersion = $ReleaseSlug -replace '-', '.'
+        $ReleaseUrl = "https://www.screenpresso.com/releases/screenpresso-$ReleaseSlug/"
+        $ReleasePage = Invoke-WebRequest -UseBasicParsing -Uri $ReleaseUrl -ErrorAction Stop
+        $MsiMatch = [regex]::Match([string]$ReleasePage.Content, '(?i)href=["''](?<Uri>https://cdn\.screenpresso\.com/binaries/releases/[^"'']*/ScreenpressoSetup\.msi)["'']')
+        if (-not $MsiMatch.Success) { return $null }
+
+        return [PSCustomObject]@{ Version = $AppVersion; URI = $MsiMatch.Groups['Uri'].Value }
+    }
+    catch {
+        Write-Verbose "Failed to resolve the Screenpresso release metadata: $($_.Exception.Message)"
+        return $null
     }
 }
 
@@ -4983,7 +5115,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.44"
+$eVersion = "2.11.50"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -12201,6 +12333,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile (Join-Path "$PSScriptRoot\$Product" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -16680,18 +16813,19 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         $URL = if ($OpenJDKRelease) { [string]$OpenJDKRelease.Uri } else { $null }
         $VersionPath = Join-Path (Join-Path $PSScriptRoot $Product) "Version_x64_$OpenJDKPackageClear.txt"
         $CurrentVersion = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($CurrentVersion -match '^\d+(\.\d+){2,3}\+\d+$') { $CurrentVersion = ConvertTo-OpenJDKDisplayVersion -Version $CurrentVersion }
         Write-Host -ForegroundColor Magenta "Download $Product release $OpenJDKPackageClear x64"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
 
-        if (-not $OpenJDKRelease -or $Version -notmatch '^\d+(\.\d+){2,3}$' -or (-not $OpenJDKRelease.LocalPath -and [string]::IsNullOrWhiteSpace($URL))) {
+        if (-not $OpenJDKRelease -or $Version -notmatch '^\d+(\.\d+){2,3}(\+\d+)?$' -or (-not $OpenJDKRelease.LocalPath -and [string]::IsNullOrWhiteSpace($URL))) {
             Write-Host -ForegroundColor Yellow "Could not resolve a valid OpenJDK $OpenJDKPackageClear x64 package; skipping."
             Write-Output ''
         }
         else {
             $UpdateAvailable = -not $CurrentVersion
             if ($CurrentVersion) {
-                try { $UpdateAvailable = [version]$CurrentVersion -lt [version]$Version }
+                try { $UpdateAvailable = (Compare-OpenJDKVersion -LeftVersion $Version -RightVersion $CurrentVersion) -gt 0 }
                 catch { $UpdateAvailable = $true }
             }
             if ($UpdateAvailable) {
@@ -16791,11 +16925,9 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     If ($OpenWebStart -eq 1) {
         $Product = "OpenWebStart"
         $PackageName = "OpenWebStart_" + "$OpenWebStartArchitectureClear"
-        $OpenWebStartD = @(Get-EvergreenApp -Name OpenWebStart | Where-Object {
-            $_.Architecture -eq "$OpenWebStartArchitectureClear" -and $_.Version -match '^\d+(\.\d+){1,3}$' -and -not [string]::IsNullOrWhiteSpace([string]$_.Uri)
-        } | Select-Object -First 1)
-        $Version = if ($OpenWebStartD.Count -gt 0) { [string]$OpenWebStartD[0].Version } else { $null }
-        $URL = if ($OpenWebStartD.Count -gt 0) { [string]$OpenWebStartD[0].Uri } else { $null }
+        $OpenWebStartD = Get-OpenWebStartRelease
+        $Version = if ($OpenWebStartD) { [string]$OpenWebStartD.Version } else { $null }
+        $URL = if ($OpenWebStartD) { [string]$OpenWebStartD.Uri } else { $null }
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
@@ -16804,11 +16936,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host -ForegroundColor Magenta "Download $Product $OpenWebStartArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ([string]::IsNullOrWhiteSpace([string]$Version) -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or $Version -notmatch '^\d+(\.\d+){1,4}$' -or [string]::IsNullOrWhiteSpace([string]$URL)) {
             Write-Host -ForegroundColor Yellow "Could not resolve a valid OpenWebStart version or download URL; skipping."
             Write-Output ""
         }
-        ElseIf ($CurrentVersion -lt $Version) {
+        ElseIf (-not $CurrentVersion -or (([version]$CurrentVersion) -lt ([version]$Version))) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -16829,6 +16961,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             Write-Host "Starting download of $Product $OpenWebStartArchitectureClear version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile (Join-Path "$PSScriptRoot\$Product" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -17480,10 +17613,15 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         $Source = "$PackageName" + "." + "$InstallerType"
         $VersionPath = "$PSScriptRoot\$Product\Version.txt"
         $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
+        if ($CurrentVersion -match '^\d+\.\d+\.\d+$') { $CurrentVersion = "$CurrentVersion.0" }
         Write-Host -ForegroundColor Magenta "Download $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or $Version -notmatch '^\d+(\.\d+){1,3}$' -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Yellow 'Could not resolve a valid Screenpresso version or MSI URL; skipping.'
+            Write-Output ''
+        }
+        ElseIf (-not $CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -17504,6 +17642,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             Write-Host "Starting download of $Product version $Version"
             If ($WhatIf -eq '0') {
                 Get-Download $URL "$PSScriptRoot\$Product\" $Source -includeStats
+                Set-DownloadedVersion -VersionPath $VersionPath -Version $Version -DownloadedFile (Join-Path "$PSScriptRoot\$Product" $Source)
                 Write-Verbose "Stop logging"
                 Stop-Transcript | Out-Null
             }
@@ -18039,9 +18178,9 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     If ($VMwareTools -eq 1) {
         $Product = "VMware Tools"
         $PackageName = "VMwareTools_" + "$VMwareToolsArchitectureClear"
-        $VMwareToolsD = Get-VMwareTools | Where-Object { $_.Architecture -eq "$VMwareToolsArchitectureClear" }
-        $Version = $VMwareToolsD.Version
-        $URL = $VMwareToolsD.uri
+        $VMwareToolsD = Get-VMwareToolsRelease -Architecture "$VMwareToolsArchitectureClear"
+        $Version = if ($VMwareToolsD) { [string]$VMwareToolsD.Version } else { $null }
+        $URL = if ($VMwareToolsD) { [string]$VMwareToolsD.URI } else { $null }
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
@@ -18050,7 +18189,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host -ForegroundColor Magenta "Download $Product $VMwareToolsArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or $Version -notmatch '^\d+(\.\d+){1,3}$' -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Yellow 'Could not resolve a valid VMware Tools version or download URL; skipping.'
+            Write-Output ''
+        }
+        ElseIf (-not $CurrentVersion -or (([version]$CurrentVersion) -lt ([version]$Version))) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -18135,7 +18278,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     If ($WinRAR -eq 1) {
         $Product = "WinRAR"
         $PackageName = "WinRAR_" + "$WinRARArchitectureClear" + "_$WinRARChannelClear" + "_$WinRARLanguageClear"
-        $WinRARD = Get-WinRAR | Where-Object {$_.Architecture -eq "$WinRARArchitectureClear" -and $_.Channel -eq "$WinRARChannelClear" -and $_.Language -eq "$WinRARLanguageClear"}
+        $WinRARD = Get-WinRARRelease -Architecture $WinRARArchitectureClear -Channel $WinRARChannelClear -Language $WinRARLanguageClear
         $Version = $WinRARD.Version
         $URL = $WinRARD.uri
         Add-Content -Path "$FWFile" -Value "$URL"
@@ -18146,7 +18289,11 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         Write-Host -ForegroundColor Magenta "Download $Product $WinRARChannelClear release $WinRARLanguageClear $WinRARArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $CurrentVersion"
-        If ($CurrentVersion -lt $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or $Version -notmatch '^\d+\.\d+(?: beta \d+)?$' -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+            Write-Host -ForegroundColor Yellow 'Could not resolve a valid WinRAR version or download URL; skipping.'
+            Write-Output ''
+        }
+        ElseIf (-not $CurrentVersion -or ((ConvertTo-WinRARComparableVersion -Version $CurrentVersion) -lt (ConvertTo-WinRARComparableVersion -Version $Version))) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\$Product")) {New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null}
@@ -18339,20 +18486,23 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             If ($ZoomInstallerClear -eq 'User Based') {
                 $Product = "Zoom"
                 $PackageName = "ZoomInstallerFull" + "$ZoomArchitectureClear"
-                $ZoomD = Get-NevergreenApp -Name Zoom -WarningAction:SilentlyContinue | Where-Object {$_.Name -eq "Zoom" -and $_.Architecture -eq "$ZoomArchitectureClear" -and $_.Type -eq "Msi"}
-                $Version = $ZoomD.Version
-                $VersionSplit = $Version.split(".")
-                $Version = $VersionSplit[0] + "." + $VersionSplit[1] + "." + $VersionSplit[3]
-                $URL = $ZoomD.uri
+                $ZoomD = @(Get-EvergreenApp -Name Zoom -ErrorAction SilentlyContinue | Where-Object { $_.Platform -eq 'Desktop' -and $_.Installer -eq 'Admin' -and $_.Architecture -eq $ZoomArchitectureClear -and $_.Type -eq 'Msi' } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
+                $Version = if ($ZoomD.Count -gt 0) { [string]$ZoomD[0].Version } else { $null }
+                $URL = if ($ZoomD.Count -gt 0) { [string]$ZoomD[0].Uri } else { $null }
                 Add-Content -Path "$FWFile" -Value "$URL"
                 $InstallerType = "msi"
                 $Source = "$PackageName" + "." + "$InstallerType"
                 $VersionPath = "$PSScriptRoot\$Product\Version_" + "$ZoomArchitectureClear" + ".txt"
                 $CurrentVersion = Get-Content -Path "$VersionPath" -EA SilentlyContinue
+                if ($CurrentVersion -notmatch '^\d+(\.\d+){1,3}$') { $CurrentVersion = $null }
                 Write-Host -ForegroundColor Magenta "Download $Product $ZoomArchitectureClear"
                 Write-Host "Download Version: $Version"
                 Write-Host "Current Version:  $CurrentVersion"
-                If ($CurrentVersion -lt $Version) {
+                If ([string]::IsNullOrWhiteSpace([string]$Version) -or $Version -notmatch '^\d+(\.\d+){1,3}$' -or [string]::IsNullOrWhiteSpace([string]$URL)) {
+                    Write-Host -ForegroundColor Yellow "Could not resolve a valid Zoom $ZoomArchitectureClear version or MSI URL; skipping."
+                    Write-Output ''
+                }
+                ElseIf (-not $CurrentVersion -or ([version]$CurrentVersion -lt [version]$Version)) {
                     Write-Host -ForegroundColor Green "Update available"
                     If ($WhatIf -eq '0') {
                         If (!(Test-Path -Path "$PSScriptRoot\$Product")) { New-Item -Path "$PSScriptRoot\$Product" -ItemType Directory | Out-Null }
@@ -24469,6 +24619,7 @@ If ($Install -eq "1") {
         $OpenJDKArchitectureClear = 'x64'
         $VersionPath = Join-Path (Join-Path $PSScriptRoot $Product) "Version_x64_$OpenJDKPackageClear.txt"
         $Version = Get-Content -LiteralPath $VersionPath -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($Version -match '^\d+(\.\d+){2,3}\+\d+$') { $Version = ConvertTo-OpenJDKDisplayVersion -Version $Version }
         if (-not $Version) {
             $OpenJDKRelease = Get-OpenJDKRelease -MajorVersion $OpenJDKPackageClear
             if ($OpenJDKRelease) { $Version = [string]$OpenJDKRelease.Version }
@@ -24479,13 +24630,13 @@ If ($Install -eq "1") {
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $OpenJDKV"
 
-        if ($Version -notmatch '^\d+(\.\d+){2,3}$') {
+        if ($Version -notmatch '^\d+(\.\d+){2,3}(\+\d+)?$') {
             Write-Host -ForegroundColor Yellow "Could not resolve the OpenJDK $OpenJDKPackageClear x64 target version; skipping installation."
         }
         else {
             $InstallRequired = -not $OpenJDKV
             if ($OpenJDKV) {
-                try { $InstallRequired = [version]$OpenJDKV -lt [version]$Version }
+                try { $InstallRequired = (Compare-OpenJDKVersion -LeftVersion $Version -RightVersion $OpenJDKV) -gt 0 }
                 catch { $InstallRequired = $true }
             }
             if ($InstallRequired) {
@@ -24588,7 +24739,8 @@ If ($Install -eq "1") {
         $VersionPath = "$PSScriptRoot\$Product\Version_" + "$OpenWebStartArchitectureClear" + ".txt"
         $Version = Get-Content -Path "$VersionPath" -ErrorAction SilentlyContinue
         If (!($Version)) {
-            $Version = $OpenWebStartD.Version
+            $OpenWebStartD = Get-OpenWebStartRelease
+            if ($OpenWebStartD) { $Version = [string]$OpenWebStartD.Version }
         }
         $OpenWebStartV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*OpenWebStart*"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
         If (!$OpenWebStartV) {
@@ -24598,7 +24750,7 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product $OpenWebStartArchitectureClear"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $OpenWebStartV"
-        If ($OpenWebStartV -lt $Version) {
+        If ($Version -and (-not $OpenWebStartV -or [version]$OpenWebStartV -lt [version]$Version)) {
             DS_WriteLog "I" "Install $Product $OpenWebStartArchitectureClear" $LogFile
             Write-Host -ForegroundColor Green "Update available"
             Try {
@@ -25373,8 +25525,8 @@ If ($Install -eq "1") {
             $ScreenpressoV = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "Screenpresso"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
         }
         If ($ScreenpressoV) {
-            $ScreenpressoV = $ScreenpressoV.Split(".")
-            $ScreenpressoV = $ScreenpressoV[0] + "." + $ScreenpressoV[1] + "." + $ScreenpressoV[2]
+            $ScreenpressoV = [string]$ScreenpressoV
+            if ($ScreenpressoV -match '^\d+\.\d+\.\d+$') { $ScreenpressoV = "$ScreenpressoV.0" }
         }
         $ScreenpressoLog = "$LogTemp\Screenpresso.log"
         $ScreenpressoInstaller = "Screenpresso.setup.msi"
@@ -25382,7 +25534,10 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $ScreenpressoV"
-        If ($ScreenpressoV -ne $Version) {
+        If ([string]::IsNullOrWhiteSpace([string]$Version) -or $Version -notmatch '^\d+(\.\d+){1,3}$') {
+            Write-Host -ForegroundColor Yellow 'Could not resolve a valid Screenpresso target version; skipping installation.'
+        }
+        ElseIf (-not $ScreenpressoV -or ([version]$ScreenpressoV -lt [version]$Version)) {
             DS_WriteLog "I" "Install $Product" $LogFile
             Write-Host -ForegroundColor Green "Update available"
             $Arguments = @(
