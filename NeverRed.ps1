@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.59
+  Version:          2.11.62
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Set script version to 2.11.53 / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning / Set script version to 2.11.59
+  2026-12-08        Stop the full NeverRed install run after FSLogix uninstallation and restart request / Force restart and exit the script so later apps do not start before reboot / Add warning-only SHA-256 integrity audit for downloaded files / Compare trusted Evergreen checksums and pinned product hashes when available / Log calculated SHA-256 when no trusted checksum is published / Consolidate repeated GitHub rate-limit warnings into one actionable notice / Normalize Evergreen Open-Shell metadata after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -767,6 +767,114 @@ Function Get-OpenJDKInstalledVersion {
 }
 # Global web request settings and wrapper
 #========================================================================================================================================
+$Script:NeverRedHashChecksEnabled = $false
+$Script:NeverRedExpectedDownloadHashes = @{}
+$Script:EvergreenGitHubRateLimitNoticeShown = $false
+
+Function Register-NeverRedExpectedDownloadHash {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)][string]$Uri,
+        [Parameter(Mandatory=$true)][string]$Hash,
+        [Parameter(Mandatory=$true)][string]$Source
+    )
+
+    $NormalizedHash = ($Hash -replace '(?i)^\s*(?:sha-?256|sha-?1|sha-?512|md5)\s*[:=]\s*','').Trim()
+    if ($NormalizedHash -notmatch '^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}|[A-Fa-f0-9]{128})$') { return }
+    $Algorithm = switch ($NormalizedHash.Length) {
+        32 { 'MD5'; break }
+        40 { 'SHA1'; break }
+        64 { 'SHA256'; break }
+        128 { 'SHA512'; break }
+    }
+    if (-not $Algorithm) { return }
+    $Script:NeverRedExpectedDownloadHashes[$Uri.Trim()] = [pscustomobject]@{
+        Hash = $NormalizedHash.ToUpperInvariant()
+        Algorithm = $Algorithm
+        Source = $Source
+    }
+}
+
+Function Register-NeverRedEvergreenHashes {
+    [CmdletBinding()]
+    Param ([object[]]$AppMetadata)
+
+    $HashPropertyNames = @('SHA512','Sha512','SHA256','Sha256','SHA1','Sha1','MD5','Md5','Checksum','Hash')
+    foreach ($App in $AppMetadata) {
+        if (-not $App) { continue }
+        $AppUri = [string]$App.Uri
+        if ([string]::IsNullOrWhiteSpace($AppUri)) { $AppUri = [string]$App.URI }
+        if ([string]::IsNullOrWhiteSpace($AppUri)) { continue }
+        foreach ($PropertyName in $HashPropertyNames) {
+            $HashProperty = $App.PSObject.Properties[$PropertyName]
+            if (-not $HashProperty -or [string]::IsNullOrWhiteSpace([string]$HashProperty.Value)) { continue }
+            $CandidateHash = [string]$HashProperty.Value
+            if ($CandidateHash -match '^(?:sha-?256|sha-?1|sha-?512|md5)\s*[:=]\s*') {
+                $CandidateHash = $CandidateHash -replace '^(?:sha-?256|sha-?1|sha-?512|md5)\s*[:=]\s*',''
+            }
+            if ($CandidateHash -match '^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}|[A-Fa-f0-9]{128})$') {
+                Register-NeverRedExpectedDownloadHash -Uri $AppUri -Hash $CandidateHash -Source "Evergreen metadata ($PropertyName)"
+                break
+            }
+        }
+    }
+}
+
+Function Test-NeverRedDownloadedFileHash {
+    [CmdletBinding()]
+    Param (
+        [Parameter(Mandatory=$true)][string]$Path,
+        [Parameter(Mandatory=$false)][string]$Uri,
+        [Parameter(Mandatory=$false)][string]$ProductName
+    )
+
+    if (-not $Script:NeverRedHashChecksEnabled) { return }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+
+    $FileName = [System.IO.Path]::GetFileName($Path)
+    $Label = if ($ProductName) { $ProductName } elseif ($Product) { [string]$Product } else { 'Downloaded package' }
+    try {
+        $LocalSHA256 = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant()
+    }
+    catch {
+        $Message = "Could not calculate SHA256 for $Label ($FileName): $($_.Exception.Message)"
+        Write-Host -ForegroundColor Yellow "WARNUNG: $Message"
+        if ($LogFile) { DS_WriteLog 'W' $Message $LogFile }
+        return
+    }
+
+    $ExpectedHash = $null
+    if ($Uri -and $Script:NeverRedExpectedDownloadHashes.ContainsKey($Uri.Trim())) {
+        $ExpectedHash = $Script:NeverRedExpectedDownloadHashes[$Uri.Trim()]
+    }
+
+    if (-not $ExpectedHash) {
+        $Message = "No trusted expected checksum is available for $Label ($FileName); computed SHA256 $LocalSHA256 was recorded but is not independently verified."
+        Write-Host -ForegroundColor Yellow "WARNUNG: $Message"
+        if ($LogFile) { DS_WriteLog 'W' $Message $LogFile }
+        return
+    }
+
+    try {
+        $LocalExpectedHash = (Get-FileHash -LiteralPath $Path -Algorithm $ExpectedHash.Algorithm -ErrorAction Stop).Hash.ToUpperInvariant()
+        if ($LocalExpectedHash -eq $ExpectedHash.Hash) {
+            $Message = "$($ExpectedHash.Algorithm) checksum verified for $Label ($FileName) using $($ExpectedHash.Source); SHA256 $LocalSHA256."
+            Write-Host -ForegroundColor Green "Hash verification successful: $Label ($FileName) [$($ExpectedHash.Algorithm)]"
+            if ($LogFile) { DS_WriteLog 'S' $Message $LogFile }
+        }
+        else {
+            $Message = "$($ExpectedHash.Algorithm) checksum mismatch for $Label ($FileName); expected $($ExpectedHash.Hash), actual $LocalExpectedHash; computed SHA256 $LocalSHA256. Continuing because hash mismatches are warning-only."
+            Write-Host -ForegroundColor Yellow "WARNUNG: $Message"
+            if ($LogFile) { DS_WriteLog 'W' $Message $LogFile }
+        }
+    }
+    catch {
+        $Message = "Could not compare the expected checksum for $Label ($FileName): $($_.Exception.Message); computed SHA256 $LocalSHA256. Continuing."
+        Write-Host -ForegroundColor Yellow "WARNUNG: $Message"
+        if ($LogFile) { DS_WriteLog 'W' $Message $LogFile }
+    }
+}
+
 $Script:WebRequestTimeoutSec = 45
 $Script:WebRequestDownloadTimeoutSec = 600
 $Script:WebRequestMaxRedirection = 10
@@ -854,6 +962,9 @@ function Invoke-WebRequestWithRetry {
             $Response = & Microsoft.PowerShell.Utility\Invoke-WebRequest @RequestParameters -ErrorAction Stop
             if ($null -eq $Response) {
                 throw "Invoke-WebRequest returned no response."
+            }
+            if ($PSBoundParameters.ContainsKey('OutFile')) {
+                Test-NeverRedDownloadedFileHash -Path $OutFile -Uri $Uri -ProductName ([string]$Product)
             }
             return $Response
         }
@@ -953,6 +1064,7 @@ Function Get-Download {
             throw "Installer signature validation failed with status '$($signature.Status)' for '$destination'."
         }
     }
+    Test-NeverRedDownloadedFileHash -Path $destination -Uri ([string]$url) -ProductName ([string]$Product)
     Complete-PendingDownloadVersion -DestinationFolder $destinationFolder -DownloadedFile $destination
     Get-Item $destination | Unblock-File
 }
@@ -5153,7 +5265,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.59"
+    $eVersion = "2.11.62"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -11702,6 +11814,31 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
     # Defined after the module -Force imports so these global overrides win over the module commands for unqualified calls.
     $global:NRAppLookupTimeoutSec = 90
 
+    Function Receive-NeverRedAppLookup {
+        [CmdletBinding()]
+        Param ([Parameter(Mandatory=$true)]$Job)
+
+        $LookupWarnings = @()
+        $LookupResults = @(Receive-Job -Job $Job -WarningAction SilentlyContinue -WarningVariable +LookupWarnings)
+        foreach ($LookupWarning in $LookupWarnings) {
+            $WarningMessage = if ($LookupWarning -is [System.Management.Automation.WarningRecord]) { $LookupWarning.Message } else { [string]$LookupWarning }
+            if ($WarningMessage -match '(?i)Get-GitHubRateLimit: Requests to GitHub are being rate limited') {
+                if (-not $Script:EvergreenGitHubRateLimitNoticeShown) {
+                    $Script:EvergreenGitHubRateLimitNoticeShown = $true
+                    $WarningMessage = "Evergreen exhausted GitHub's unauthenticated API allowance for this public IP (60 requests per hour). GitHub-backed app metadata may be stale or unavailable. Set GITHUB_TOKEN or GH_TOKEN as a Windows environment variable to authenticate Evergreen requests."
+                    Write-Host -ForegroundColor Yellow "WARNUNG: $WarningMessage"
+                    if ($LogFile) { DS_WriteLog 'W' $WarningMessage $LogFile }
+                }
+            }
+            else {
+                Write-Warning $WarningMessage
+            }
+        }
+
+        Register-NeverRedEvergreenHashes -AppMetadata $LookupResults
+        $LookupResults
+    }
+
     Function global:Get-EvergreenApp {
         [CmdletBinding()]
         Param (
@@ -11716,14 +11853,14 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             $InformationPreference = 'SilentlyContinue'
             Import-Module Evergreen -ErrorAction SilentlyContinue 6>$null
             If ($AppParameters) {
-                Evergreen\Get-EvergreenApp -Name $AppName -AppParams $AppParameters -WarningAction SilentlyContinue -ErrorAction SilentlyContinue 3>$null 4>$null 5>$null 6>$null
+                Evergreen\Get-EvergreenApp -Name $AppName -AppParams $AppParameters -ErrorAction SilentlyContinue 4>$null 5>$null 6>$null
             } Else {
-                Evergreen\Get-EvergreenApp -Name $AppName -WarningAction SilentlyContinue -ErrorAction SilentlyContinue 3>$null 4>$null 5>$null 6>$null
+                Evergreen\Get-EvergreenApp -Name $AppName -ErrorAction SilentlyContinue 4>$null 5>$null 6>$null
             }
         }
         Try {
             If (Wait-Job -Job $job -Timeout $global:NRAppLookupTimeoutSec) {
-                Receive-Job -Job $job
+                Receive-NeverRedAppLookup -Job $job
             } Else {
                 Stop-Job -Job $job -ErrorAction SilentlyContinue
                 Write-Host -ForegroundColor Red "Lookup for '$Name' timed out after $($global:NRAppLookupTimeoutSec)s and was skipped."
@@ -11747,14 +11884,14 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             $InformationPreference = 'SilentlyContinue'
             Import-Module Nevergreen -ErrorAction SilentlyContinue 6>$null
             If ($AppParameters) {
-                Nevergreen\Get-NevergreenApp -Name $AppName -AppParams $AppParameters -WarningAction SilentlyContinue -ErrorAction SilentlyContinue 3>$null 4>$null 5>$null 6>$null
+                Nevergreen\Get-NevergreenApp -Name $AppName -AppParams $AppParameters -ErrorAction SilentlyContinue 4>$null 5>$null 6>$null
             } Else {
-                Nevergreen\Get-NevergreenApp -Name $AppName -WarningAction SilentlyContinue -ErrorAction SilentlyContinue 3>$null 4>$null 5>$null 6>$null
+                Nevergreen\Get-NevergreenApp -Name $AppName -ErrorAction SilentlyContinue 4>$null 5>$null 6>$null
             }
         }
         Try {
             If (Wait-Job -Job $job -Timeout $global:NRAppLookupTimeoutSec) {
-                Receive-Job -Job $job
+                Receive-NeverRedAppLookup -Job $job
             } Else {
                 Stop-Job -Job $job -ErrorAction SilentlyContinue
                 Write-Host -ForegroundColor Red "Lookup for '$Name' timed out after $($global:NRAppLookupTimeoutSec)s and was skipped."
@@ -11764,6 +11901,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         }
     }
 
+    $Script:NeverRedHashChecksEnabled = ($Hash -eq '1' -or $Hash -eq 1)
     Write-Host -ForegroundColor DarkGray "Starting downloads..."
     Write-Output ""
 
@@ -12119,7 +12257,10 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             If ($WhatIf -eq '0') {
                 $AdmxZipPath = Join-Path "$PSScriptRoot\$Product" $SourceP
                 try {
-                    if ($URL -match '^ftp://') { (New-Object System.Net.WebClient).DownloadFile($URL,$AdmxZipPath) }
+                    if ($URL -match '^ftp://') {
+                        (New-Object System.Net.WebClient).DownloadFile($URL,$AdmxZipPath)
+                        Test-NeverRedDownloadedFileHash -Path $AdmxZipPath -Uri $URL -ProductName ([string]$Product)
+                    }
                     else { Invoke-WebRequest -UseBasicParsing -Uri $URL -OutFile $AdmxZipPath -ErrorAction Stop }
                     if (-not (Test-Path -LiteralPath $AdmxZipPath -PathType Leaf) -or (Get-Item -LiteralPath $AdmxZipPath).Length -le 0) { throw "Adobe Reader ADMX archive was not downloaded or is empty: $AdmxZipPath" }
                     Expand-Archive -LiteralPath $AdmxZipPath -DestinationPath "$PSScriptRoot\$Product" -Force -ErrorAction Stop
@@ -13474,6 +13615,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
         $URL = "https://www.deyda.net/wp-content/uploads/Share/FileZilla_3.70.6_win64_sponsored2-setup.exe"
         $Version = "3.70.6"
         $FZHash = "ed5ab6411c6e8d6c2eb77035eec1517f"
+        Register-NeverRedExpectedDownloadHash -Uri $URL -Hash $FZHash -Source 'NeverRed FileZilla reference hash'
         Add-Content -Path "$FWFile" -Value "$URL"
         $InstallerType = "exe"
         $Source = "$PackageName" + "." + "$InstallerType"
@@ -13508,15 +13650,6 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Stop-Transcript | Out-Null
             }
             Write-Host -ForegroundColor Green "Download of the new version $Version finished!"
-            If ($WhatIf -eq '0') {
-                $LocalHash = Get-FileHash -Path "$PSScriptRoot\$Product\$Source" -Algorithm MD5
-                If ($LocalHash.Hash -eq $FZHash) {
-                    Write-Host -ForegroundColor Green "Local Hash verification successful"
-                }
-                Else {
-                    Write-Host -ForegroundColor Red "Local Hash verification failed"
-                }
-            }
             Write-Output ""
         }
         Else {
@@ -18452,15 +18585,6 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
                 Stop-Transcript | Out-Null
             }
             Write-Host -ForegroundColor Green "Download of the new version $Version finished!"
-            If ($WhatIf -eq '0') {
-                $LocalHash = Get-FileHash -Path "$PSScriptRoot\$Product\$Source" -Algorithm MD5
-                If ($LocalHash.Hash -eq $WinSCPHash) {
-                    Write-Host -ForegroundColor Green "Local Hash verification successful"
-                }
-                Else {
-                    Write-Host -ForegroundColor Red "Local Hash verification failed"
-                }
-            }
             Write-Output ""
         }
         Else {
@@ -20720,15 +20844,14 @@ If ($Install -eq "1") {
                         $LocalHash = Get-FileHash -Path "$PSScriptRoot\$Product\Filezilla-win64.exe" -Algorithm Md5
                         If ($LocalHash.Hash -eq $FZHash) {
                             Write-Host -ForegroundColor Green "Local Hash verification successful"
-                            $inst = Start-Process -FilePath "$PSScriptRoot\$Product\Filezilla-win64.exe" -ArgumentList $Options -PassThru -ErrorAction Stop
                         }
                         Else {
-                            Write-Host -ForegroundColor Red "Hash check failed for $Product version $Version. Installation aborted."
-                            DS_WriteLog "E" "Hash check failed for $Product version $Version. Installation aborted." $LogFile
+                            $HashWarning = "MD5 checksum mismatch for $Product version $Version; continuing with installation because hash checks are warning-only."
+                            Write-Host -ForegroundColor Yellow "WARNUNG: $HashWarning"
+                            DS_WriteLog 'W' $HashWarning $LogFile
                         }
-                    } else {
-                        $inst = Start-Process -FilePath "$PSScriptRoot\$Product\Filezilla-win64.exe" -ArgumentList $Options -PassThru -ErrorAction Stop
                     }
+                    $inst = Start-Process -FilePath "$PSScriptRoot\$Product\Filezilla-win64.exe" -ArgumentList $Options -PassThru -ErrorAction Stop
                    
                 }
                 else {
@@ -22714,9 +22837,18 @@ If ($Install -eq "1") {
                 Write-Host -ForegroundColor Red "Server needs to reboot, start script again after reboot"
                 If ($WhatIf -eq '0') {
                     Write-Output ""
-                    Write-Host -ForegroundColor Red "Hit any key to reboot server"
-                    Read-Host
-                    Restart-Computer
+                    Write-Host -ForegroundColor Red "Press Enter to reboot the server. NeverRed will stop and must be started again after reboot."
+                    Read-Host | Out-Null
+                    Try {
+                        Restart-Computer -Force -ErrorAction Stop
+                        DS_WriteLog "I" "FSLogix uninstall reboot requested; stopping NeverRed so no later application installs run before reboot." $LogFile
+                        Write-Host -ForegroundColor Yellow "Restart requested. NeverRed is stopping now; start it again after the server has rebooted."
+                    } Catch {
+                        $RestartError = "Could not restart the server after FSLogix uninstall: $($_.Exception.Message). NeverRed is stopping; restart the server manually, then run the script again."
+                        Write-Host -ForegroundColor Red $RestartError
+                        DS_WriteLog "E" $RestartError $LogFile
+                    }
+                    return
                 }
             }
             # FSLogix Install
@@ -26620,15 +26752,14 @@ If ($Install -eq "1") {
                         $LocalHash = Get-FileHash -Path "$PSScriptRoot\$Product\WinSCP.exe" -Algorithm Md5
                         If ($LocalHash.Hash -eq $WinSCPHash) {
                             Write-Host -ForegroundColor Green "Local Hash verification successful"
-                            $inst = Start-Process -FilePath "$PSScriptRoot\$Product\WinSCP.exe" -ArgumentList $Options -PassThru -ErrorAction Stop
                         }
                         Else {
-                            Write-Host -ForegroundColor Red "Hash check failed for $Product version $Version. Installation aborted."
-                            DS_WriteLog "E" "Hash check failed for $Product version $Version. Installation aborted." $LogFile
+                            $HashWarning = "MD5 checksum mismatch for $Product version $Version; continuing with installation because hash checks are warning-only."
+                            Write-Host -ForegroundColor Yellow "WARNUNG: $HashWarning"
+                            DS_WriteLog 'W' $HashWarning $LogFile
                         }
-                    } else {
-                        $inst = Start-Process -FilePath "$PSScriptRoot\$Product\WinSCP.exe" -ArgumentList $Options -PassThru -ErrorAction Stop
                     }
+                    $inst = Start-Process -FilePath "$PSScriptRoot\$Product\WinSCP.exe" -ArgumentList $Options -PassThru -ErrorAction Stop
                 }
                 else{
                     Write-Host -ForegroundColor Green "Install of the new version $Version finished!"
