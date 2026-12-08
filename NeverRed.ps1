@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.53
+  Version:          2.11.54
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Set script version to 2.11.53
+  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Set script version to 2.11.53 / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Set script version to 2.11.54
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -392,8 +392,11 @@ Function Install-MSI {
     [CmdletBinding()]
     Param (
         [Parameter(Mandatory=$true)][string]$msiFile,
-        [Parameter(Mandatory=$true)][string[]]$Arguments
+        [Parameter(Mandatory=$true)][string[]]$Arguments,
+        [string]$ProductName
     )
+
+    $InstallLabel = if ($ProductName) { $ProductName } else { $Product }
 
     if (-not (Test-Path -LiteralPath $msiFile -PathType Leaf)) {
         throw "Path to MSI file is invalid: $msiFile"
@@ -413,7 +416,7 @@ Function Install-MSI {
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         $process = Start-Process -FilePath 'msiexec.exe' -ArgumentList $Arguments -NoNewWindow -PassThru -Wait -ErrorAction Stop
         if ($process.ExitCode -eq 1618 -and $attempt -lt $maxAttempts) {
-            $retryMessage = "Windows Installer is busy (1618). Waiting 30 seconds before retry $($attempt + 1)/$maxAttempts for $Product."
+            $retryMessage = "Windows Installer is busy (1618). Waiting 30 seconds before retry $($attempt + 1)/$maxAttempts for $InstallLabel."
             Write-Host -ForegroundColor Yellow $retryMessage
             DS_WriteLog 'W' $retryMessage $LogFile
             Start-Sleep -Seconds 30
@@ -422,7 +425,7 @@ Function Install-MSI {
         break
     }
     if ($process.ExitCode -notin $successCodes) {
-        throw "Installation of $Product failed with exit code $($process.ExitCode) for file $msiFile"
+        throw "Installation of $InstallLabel failed with exit code $($process.ExitCode) for file $msiFile"
     }
 
     $script:LastMsiExitCode = $process.ExitCode
@@ -5150,7 +5153,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.53"
+$eVersion = "2.11.54"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -20054,10 +20057,11 @@ If ($Install -eq "1") {
                 DS_WriteLog "E" "Invalid installed Citrix Workspace version: $WSA" $LogFile
             }
         }
+        $WSADisplay = if ($WSA) { ($WSA.Split('.') | ForEach-Object { $_.PadLeft(2,'0') }) -join '.' } else { $WSA }
         $UninstallWSACR = "$PSScriptRoot\Citrix\ReceiverCleanupUtility\ReceiverCleanupUtility.exe"
         Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
-        Write-Host "Current Version:  $WSA"
+        Write-Host "Current Version:  $WSADisplay"
         $CWAInstallRoots = @(
             (Join-Path $env:ProgramFiles 'Citrix\ICA Client'),
             (Join-Path ${env:ProgramFiles(x86)} 'Citrix\ICA Client')
@@ -20161,7 +20165,7 @@ If ($Install -eq "1") {
                                 throw "Microsoft Teams VDI plugin MSI download is missing or empty: $PluginMsiPath"
                             }
                             $PluginMsiArguments = @('/i',"`"$PluginMsiPath`"",'/qn','/norestart',"/L*V `"$PluginMsiLog`"")
-                            Install-MSI -msiFile $PluginMsiPath -Arguments $PluginMsiArguments
+                            Install-MSI -msiFile $PluginMsiPath -Arguments $PluginMsiArguments -ProductName 'Microsoft Teams VDI plugin'
                             if (Test-Path -LiteralPath $PluginMsiLog -PathType Leaf) {
                                 Get-Content -LiteralPath $PluginMsiLog -ErrorAction SilentlyContinue | Add-Content -LiteralPath $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
                             }
@@ -20175,8 +20179,14 @@ If ($Install -eq "1") {
                         Write-Host -ForegroundColor Green "Microsoft Teams VDI plugin installed; SlimCore optimization is available when the VDA and Teams prerequisites are met."
                         DS_WriteLog "I" "Microsoft Teams VDI plugin installed for SlimCore support." $LogFile
                     } Catch {
-                        Write-Host -ForegroundColor Red "Error installing Microsoft Teams VDI plugin (SlimCore support): $($_.Exception.Message)"
-                        DS_WriteLog "E" "Error installing Microsoft Teams VDI plugin (SlimCore support): $($_.Exception.Message)" $LogFile
+                        $PluginErrorMessage = $_.Exception.Message
+                        if ($PluginMsiLog -and (Test-Path -LiteralPath $PluginMsiLog -PathType Leaf)) {
+                            $PluginErrorMessage += " Detailed Windows Installer log: $PluginMsiLog"
+                            Get-Content -LiteralPath $PluginMsiLog -ErrorAction SilentlyContinue | Add-Content -LiteralPath $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
+                            Write-Host -ForegroundColor Yellow "Detailed MSI log retained at: $PluginMsiLog"
+                        }
+                        Write-Host -ForegroundColor Red "Error installing Microsoft Teams VDI plugin (SlimCore support): $PluginErrorMessage"
+                        DS_WriteLog "E" "Error installing Microsoft Teams VDI plugin (SlimCore support): $PluginErrorMessage" $LogFile
                     }
                 } else {
                     Write-Host -ForegroundColor Yellow "WhatIf: Would install Microsoft Teams VDI plugin for SlimCore support."
