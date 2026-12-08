@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.55
+  Version:          2.11.58
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Set script version to 2.11.53 / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Set script version to 2.11.55
+  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Set script version to 2.11.53 / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Set script version to 2.11.58
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -5153,7 +5153,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.55"
+$eVersion = "2.11.58"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -12899,16 +12899,49 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             2 {$PackageName = "CitrixWorkspaceAppWeb"}
             3 {$PackageName = "CitrixWorkspaceAppWeb"}
         }
-        $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction SilentlyContinue | Where-Object { $_.Stream -like "*$CitrixWorkspaceAppReleaseClear*" -and $_.Architecture -eq $CitrixWorkspaceAppArchitectureClear } | Select-Object -First 1
+        $WSACD = Get-EvergreenApp -Name CitrixWorkspaceApp -WarningAction SilentlyContinue | Where-Object {
+            $StreamDescriptor = "$($_.Stream) $($_.Title)"
+            If ($CitrixWorkspaceAppReleaseClear -eq 'LTSR') {
+                $StreamDescriptor -match '(?i)LTSR|Long\s+Term\s+Service\s+Release'
+            }
+            else {
+                $StreamDescriptor -match '(?i)Current'
+            }
+        } | Select-Object -First 1
+        If (!$WSACD -and $CitrixWorkspaceAppReleaseClear -eq 'LTSR') {
+            Try {
+                $CitrixLtsrPage = Invoke-WebRequest -UseBasicParsing -Uri 'https://www.citrix.com/downloads/workspace-app/workspace-app-for-windows-long-term-service-release/workspace-app-for-windows-LTSR-Latest1.html' -TimeoutSec 30 -ErrorAction Stop
+                $CitrixLtsrPageText = [System.Net.WebUtility]::HtmlDecode(($CitrixLtsrPage.Content -replace '(?is)<script.*?</script>|<style.*?</style>', ' ' -replace '<[^>]+>', ' '))
+                $CitrixLtsrVersionMatch = [regex]::Match($CitrixLtsrPageText, '(?i)Version\s*:\s*(\d+(?:\.\d+){2,3})')
+                If ($CitrixLtsrVersionMatch.Success) {
+                    $CitrixLtsrRawVersion = $CitrixLtsrVersionMatch.Groups[1].Value
+                    $CitrixLtsrFileName = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { "CitrixWorkspaceApp_x64_$CitrixLtsrRawVersion.exe" } else { "CitrixWorkspaceApp$CitrixLtsrRawVersion.exe" }
+                    $WSACD = [PSCustomObject]@{
+                        Version = $CitrixLtsrRawVersion
+                        Stream  = 'LTSR'
+                        Title   = 'Citrix Workspace LTSR (official download page fallback)'
+                        URI     = "https://downloadplugins.citrix.com/ReceiverUpdates/Prod/Receiver/Win/$CitrixLtsrFileName"
+                    }
+                    Write-Host -ForegroundColor Yellow "Evergreen returned no LTSR record; resolved version $CitrixLtsrRawVersion from Citrix's official LTSR page."
+                }
+            }
+            Catch {
+                Write-Host -ForegroundColor Yellow "Citrix Evergreen LTSR metadata and official-page fallback could not be resolved: $($_.Exception.Message)"
+            }
+        }
         If ($WSACD) {
             $Version = $WSACD.version
             If ($Version -eq "0.0.0.0") {
                 $Version = ([regex]::Match($WSACD.uri, 'CitrixWorkspaceApp([\d\.]+)\.exe')).Groups[1].Value
             }
+            $CitrixWorkspaceInstallerVersion = $Version
             If ($Version) {
                 $Version = ($Version.Split('.') | % { $_.PadLeft(2,'0') }) -join '.'
             }
             $URL = $WSACD.uri
+            If ($CitrixWorkspaceAppArchitectureClear -eq 'x64' -and $CitrixWorkspaceInstallerVersion -match '^\d+(?:\.\d+){2,3}$') {
+                $URL = "https://downloadplugins.citrix.com/ReceiverUpdates/Prod/Receiver/Win/CitrixWorkspaceApp_x64_$CitrixWorkspaceInstallerVersion.exe"
+            }
         } else {
             $Version = ""
             $URL = ""
@@ -20064,8 +20097,14 @@ If ($Install -eq "1") {
         Write-Host "Current Version:  $WSADisplay"
         $CWAInstallRootX64 = Join-Path $env:ProgramFiles 'Citrix\ICA Client'
         $CWAInstallRootX86 = Join-Path ${env:ProgramFiles(x86)} 'Citrix\ICA Client'
-        $CWAExpectedInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { $CWAInstallRootX64 } else { $CWAInstallRootX86 }
-        $CWAOtherInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { $CWAInstallRootX86 } else { $CWAInstallRootX64 }
+        If ($CitrixWorkspaceAppReleaseClear -eq 'LTSR') {
+            $CWAExpectedInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { $CWAInstallRootX86 } else { $CWAInstallRootX64 }
+            $CWAOtherInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { $CWAInstallRootX64 } else { $CWAInstallRootX86 }
+        }
+        else {
+            $CWAExpectedInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { $CWAInstallRootX64 } else { $CWAInstallRootX86 }
+            $CWAOtherInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x64') { $CWAInstallRootX86 } else { $CWAInstallRootX64 }
+        }
         $CWAArchitectureMatches = Test-Path -LiteralPath (Join-Path $CWAExpectedInstallRoot 'wfica32.exe') -PathType Leaf
         $CWAOtherArchitectureInstalled = Test-Path -LiteralPath (Join-Path $CWAOtherInstallRoot 'wfica32.exe') -PathType Leaf
         if ($CWAOtherArchitectureInstalled -and -not $CWAArchitectureMatches) {
