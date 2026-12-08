@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.62
+  Version:          2.11.64
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Stop the full NeverRed install run after FSLogix uninstallation and restart request / Force restart and exit the script so later apps do not start before reboot / Add warning-only SHA-256 integrity audit for downloaded files / Compare trusted Evergreen checksums and pinned product hashes when available / Log calculated SHA-256 when no trusted checksum is published / Consolidate repeated GitHub rate-limit warnings into one actionable notice / Normalize Evergreen Open-Shell metadata after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning
+  2026-12-08        Show full install-log path when NeverRed finishes with logged errors / Diagnose Teams registration for current user, all users, and provisioned profiles / Show Teams install failures in console and log / Skip Teams customizations unless installation is verified / Stop the full NeverRed install run after FSLogix uninstallation and restart request / Force restart and exit the script so later apps do not start before reboot / Add warning-only SHA-256 integrity audit for downloaded files / Compare trusted Evergreen checksums and pinned product hashes when available / Log calculated SHA-256 when no trusted checksum is published / Consolidate repeated GitHub rate-limit warnings into one actionable notice / Normalize Evergreen Open-Shell metadata after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -5265,7 +5265,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-    $eVersion = "2.11.62"
+    $eVersion = "2.11.64"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -24002,7 +24002,18 @@ If ($Install -eq "1") {
             If ($PSVersion -eq "7"){
                 Import-Module -Name Appx -UseWindowsPowerShell -WarningAction SilentlyContinue
             }
-            $TeamsNew = (Get-AppxPackage *MSTeams*).Version
+            $TeamsCurrentUserPackage = @(Get-AppxPackage -Name MSTeams -ErrorAction SilentlyContinue | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1)
+            $TeamsAllUserPackages = @(Get-AppxPackage -AllUsers -Name MSTeams -ErrorAction SilentlyContinue)
+            $TeamsProvisionedPackages = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*MSTeams*' })
+            $TeamsNew = if ($TeamsCurrentUserPackage.Count -gt 0) { [string]$TeamsCurrentUserPackage[0].Version } else { $null }
+            if (-not $TeamsNew -and $TeamsAllUserPackages.Count -gt 0) {
+                $TeamsOtherUserVersion = ($TeamsAllUserPackages | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1).Version
+                Write-Host -ForegroundColor Yellow "Microsoft Teams is registered for another user (version $TeamsOtherUserVersion), but not for the current account."
+            }
+            if (-not $TeamsNew -and $TeamsProvisionedPackages.Count -gt 0) {
+                $TeamsProvisionedVersion = ($TeamsProvisionedPackages | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1).Version
+                Write-Host -ForegroundColor Yellow "Microsoft Teams is provisioned for new profiles (version $TeamsProvisionedVersion), but is not registered for the current account. NeverRed will attempt registration during installation."
+            }
             If ($TeamsNew) {
                 $TeamsSplit = $TeamsNew.split(".")
                 $TeamsStrings = ([regex]::Matches($TeamsNew, "\." )).count
@@ -24182,6 +24193,7 @@ If ($Install -eq "1") {
                     )
                     $null = Start-Process "$PSScriptRoot\$Product\$Source" -ArgumentList $Options -NoNewWindow -PassThru
                 }
+                $TeamsInstallSucceeded = ($WhatIf -eq '1')
                 Try {
                     Write-Host "Starting install of $Product $MSTeamsNewArchitectureClear version $Version"
                     DS_WriteLog "I" "Install $Product $MSTeamsNewArchitectureClear" $LogFile
@@ -24196,6 +24208,7 @@ If ($Install -eq "1") {
                         ElseIf ($OS -Like "*Windows 10*") { Write-Host "Windows 10 detected. Installation with DISM" }
                         Else { Write-Host "$OS detected. Installation with teamsbootstrapper.exe" }
                         Install-TeamsAppx -OperatingSystem $OS -PackagePath $New_Teams_MSIX -BootstrapperPath $Teams_bootstraper_exe -ExpectedVersion $Version
+                        $TeamsInstallSucceeded = $true
                         Write-Host -ForegroundColor Green "Install of the new version $Version finished and verified!"
                     }
                     Get-Content $TeamsLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
@@ -24207,8 +24220,11 @@ If ($Install -eq "1") {
                         }
                     }
                 } Catch {
+                    $TeamsInstallError = "Error installing $Product $MSTeamsNewArchitectureClear (Error: $($_.Exception.Message))"
+                    Write-Host -ForegroundColor Red $TeamsInstallError
                     DS_WriteLog "E" "Error installing $Product $MSTeamsNewArchitectureClear (Error: $($Error[0]))" $LogFile
                 }
+                If ($TeamsInstallSucceeded) {
                 Write-Host "Customize $Product"
                 reg add "HKLM\SOFTWARE\WOW6432Node\Citrix\WebSocketService" /v ProcessWhitelist /t REG_Multi_SZ /d msedgewebview2.exe /f | Out-Null
                 reg add "HKLM\SOFTWARE\Microsoft\Teams" /v disableAutoUpdate /t REG_DWORD /d 1 /f | Out-Null
@@ -24285,6 +24301,10 @@ If ($Install -eq "1") {
                     Write-Host -ForegroundColor Green "Implement scheduled task to create settings.json file in the User Profile finished!"
                 }#>
                 Write-Host -ForegroundColor Green "Customize $Product finished!"
+                } Else {
+                    Write-Host -ForegroundColor Yellow "Skipping Microsoft Teams customizations because the installation was not verified."
+                    DS_WriteLog "W" "Skipping Microsoft Teams customizations because the installation was not verified." $LogFile
+                }
                 DS_WriteLog "-" "" $LogFile
                 Write-Output ""
             }
@@ -27114,5 +27134,8 @@ If ($WindowsUpdate -eq 1) {
 $LASTEXITCODE = if ($script:NeverRedErrorCount -gt 0) { 1 } else { 0 }
 Set-Location $PSScriptRoot
 Stop-Transcript | Out-Null
-if ($LASTEXITCODE -ne 0) { Write-Host "NeverRed finished with $script:NeverRedErrorCount logged error(s)." -ForegroundColor Red }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "NeverRed finished with $script:NeverRedErrorCount logged error(s)." -ForegroundColor Red
+    if ($LogFile) { Write-Host "Install log: $LogFile" -ForegroundColor Yellow }
+}
 exit $LASTEXITCODE
