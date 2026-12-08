@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.51
+  Version:          2.11.52
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Set script version to 2.11.51
+  2026-12-08        Normalize Evergreen Open-Shell metadata to a single version and persist it after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Set script version to 2.11.51 / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Set script version to 2.11.52
   2026-12-07        Prevent self-update loop by validating GitHub header/runtime version and downloaded/installed files / Replace paper-plane approximation with centered ASCII DEYDA CONSULTING wordmark / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Simplify centered DEYDA CONSULTING console wordmark / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Color DEYDA CONSULTING ASCII wordmark Magenta / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation / Remove DEYDA CONSULTING wordmark from console banner
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
   2026-12-04        Validate download metadata / Refresh Webex,Jabra,ControlUp version parsing / Add Microsoft Teams VDI plugin installation for SlimCore support / Fix Citrix Files version and x64 MSI source / Fix Citrix Workspace App metadata filtering / Clarify authenticated XenServer Tools and bundled deviceTRUST sourcing / Fill the console banner consistently / Move Evergreen initialization status below the colored output / Support Foxit multilingual metadata and EXE or MSI installers / Update GoToMeeting Evergreen application name / Guard SSMS metadata and compare numeric versions / Fix Teams User Based installer type filtering and metadata guard / Force-reload the selected VcRedist module version / Warn and skip unsupported classic Teams User Based / Remove SSMS language selection from download and install
@@ -5150,7 +5150,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.51"
+$eVersion = "2.11.52"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -9278,7 +9278,7 @@ If ($ESfile) {
 }
 Else {
     # Cleanup of the used variables (AddScript)
-    Clear-Variable -name Download,Install,7ZIP,AdobeProDC,AdobeReaderDC,BISF,Citrix_Hypervisor_Tools,Filezilla,Firefox,Foxit_Reader,MSFSLogix,Greenshot,GoogleChrome,KeePass,mRemoteNG,MS365Apps,MSEdge,MSOffice,MSTeams,NotePadPlusPlus,MSOneDrive,OpenJDK,OracleJava8,TreeSize,VLCPlayer,VMwareTools,WinSCP,Citrix_WorkspaceApp,Architecture,FirefoxChannel,CitrixWorkspaceAppRelease,CitrixWorkspaceAppArchitecture,CitrixWorkspaceAppArchitectureLegacy,Language,MS365AppsChannel,MSOneDriveRing,MSTeamsRing,TreeSizeType,IrfanView,MSTeamsNoAutoStart,deviceTRUST,MSDotNetFramework,MSDotNetFrameworkChannel,MSPowerShell,MSPowerShellRelease,RemoteDesktopManager,RemoteDesktopManagerType,Slack,ShareX,Zoom,ZoomCitrixClient,deviceTRUSTPackage,deviceTRUSTClient,deviceTRUSTConsole,deviceTRUSTHost,MSEdgeChannel,Installer,MSVisualStudioCodeChannel,MSVisualStudio,MSVisualStudioCode,TeamViewer,Putty,PaintDotNet,MSPowerToys,GIMP,MSVisualStudioEdition,PuttyChannel,Wireshark,MSAzureDataStudio,MSAzureDataStudioChannel,ImageGlass,MSFSLogixChannel,ControlUpEdgeDX,1Password,CiscoWebexClient,ControlUpAgent,OperaBrowserChannel,ControlUpConsole,MSSQLServerManagementStudio,MSWindowsApp,MSWindowsAppChannel,MSPowerBIDesktop,RDAnalyzer,SumatraPDF,CiscoWebexTeams,CitrixFiles,FoxitPDFEditor,GitForWindows,LogMeInGoToMeeting,MSAzureCLI,MSPowerBIReportBuilder,MSSysinternals,NMap,PeaZip,TechSmithCamtasia,TechSmithSnagit,WinMerge,WhatIf,CleanUp,7Zip_Architecture,AdobeReaderDC_Architecture,AdobeReaderDC_Language,CiscoWebexTeams_Architecture,CitrixHypervisorTools_Architecture,ControlUpAgent_Architecture,deviceTRUST_Architecture,FoxitPDFEditor_Language,FoxitReader_Language,GitForWindows_Architecture,GoogleChrome_Architecture,ImageGlass_Architecture,IrfanView_Architecture,Keepass_Language,MSDotNetFramework_Architecture,MS365Apps_Architecture,MS365Apps_Language,MS365Apps_Visio,MS365Apps_Visio_Language,MS365Apps_Project,MS365Apps_Project_Language,MSWindowsApp_Architecture,MSEdge_Architecture,MSFSLogix_Architecture,MSOffice_Architecture,MSOneDrive_Architecture,MSPowerBIDesktop_Architecture,MSPowerShell_Architecture,MSSQLServerManagementStudio_Language,MSTeams_Architecture,MSVisualStudioCode_Architecture,Firefox_Architecture,Firefox_Language,NotePadPlusPlus_Architecture,OpenJDK_Architecture,OracleJava8_Architecture,PeaZip_Architecture,Putty_Architecture,Slack_Architecture,SumatraPDF_Architecture,TechSmithSnagIt_Architecture,VLCPlayer_Architecture,VMwareTools_Architecture,WinMerge_Architecture,Wireshark_Architecture,IrfanView_Language,MSOffice_Language,MSEdgeWebView2,MSEdgeWebView2_Architecture,AutodeskDWGTrueView,MindView7,MindView7_Language,PDFsam,MSOfficeVersion,OpenShellMenu,PDFForgeCreator,TotalCommander,LogMeInGoToMeeting_Installer,MSAzureDataStudio_Installer,MSVisualStudioCode_Installer,MS365Apps_Installer,MSTeams_Installer,Zoom_Installer,MSOneDrive_Installer,Slack_Installer,pdfforgePDFCreatorChannel,TotalCommander_Architecture,Repository,CleanUpStartMenu,MSVisualCPlusPlusRuntime,MSVisualCPlusPlusRuntimeRelease,
+    Clear-Variable -Name Download,Install,7ZIP,AdobeProDC,AdobeReaderDC,BISF,Citrix_Hypervisor_Tools,Filezilla,Firefox,Foxit_Reader,MSFSLogix,Greenshot,GoogleChrome,KeePass,mRemoteNG,MS365Apps,MSEdge,MSOffice,MSTeams,NotePadPlusPlus,MSOneDrive,OpenJDK,OracleJava8,TreeSize,VLCPlayer,VMwareTools,WinSCP,Citrix_WorkspaceApp,Architecture,FirefoxChannel,CitrixWorkspaceAppRelease,CitrixWorkspaceAppArchitecture,CitrixWorkspaceAppArchitectureLegacy,Language,MS365AppsChannel,MSOneDriveRing,MSTeamsRing,TreeSizeType,IrfanView,MSTeamsNoAutoStart,deviceTRUST,MSDotNetFramework,MSDotNetFrameworkChannel,MSPowerShell,MSPowerShellRelease,RemoteDesktopManager,RemoteDesktopManagerType,Slack,ShareX,Zoom,ZoomCitrixClient,deviceTRUSTPackage,deviceTRUSTClient,deviceTRUSTConsole,deviceTRUSTHost,MSEdgeChannel,Installer,MSVisualStudioCodeChannel,MSVisualStudio,MSVisualStudioCode,TeamViewer,Putty,PaintDotNet,MSPowerToys,GIMP,MSVisualStudioEdition,PuttyChannel,Wireshark,MSAzureDataStudio,MSAzureDataStudioChannel,ImageGlass,MSFSLogixChannel,ControlUpEdgeDX,1Password,CiscoWebexClient,ControlUpAgent,OperaBrowserChannel,ControlUpConsole,MSSQLServerManagementStudio,MSWindowsApp,MSWindowsAppChannel,MSPowerBIDesktop,RDAnalyzer,SumatraPDF,CiscoWebexTeams,CitrixFiles,FoxitPDFEditor,GitForWindows,LogMeInGoToMeeting,MSAzureCLI,MSPowerBIReportBuilder,MSSysinternals,NMap,PeaZip,TechSmithCamtasia,TechSmithSnagit,WinMerge,WhatIf,CleanUp,7Zip_Architecture,AdobeReaderDC_Architecture,AdobeReaderDC_Language,CiscoWebexTeams_Architecture,CitrixHypervisorTools_Architecture,ControlUpAgent_Architecture,deviceTRUST_Architecture,FoxitPDFEditor_Language,FoxitReader_Language,GitForWindows_Architecture,GoogleChrome_Architecture,ImageGlass_Architecture,IrfanView_Architecture,Keepass_Language,MSDotNetFramework_Architecture,MS365Apps_Architecture,MS365Apps_Language,MS365Apps_Visio,MS365Apps_Visio_Language,MS365Apps_Project,MS365Apps_Project_Language,MSWindowsApp_Architecture,MSEdge_Architecture,MSFSLogix_Architecture,MSOffice_Architecture,MSOneDrive_Architecture,MSPowerBIDesktop_Architecture,MSPowerShell_Architecture,MSSQLServerManagementStudio_Language,MSTeams_Architecture,MSVisualStudioCode_Architecture,Firefox_Architecture,Firefox_Language,NotePadPlusPlus_Architecture,OpenJDK_Architecture,OracleJava8_Architecture,PeaZip_Architecture,Putty_Architecture,Slack_Architecture,SumatraPDF_Architecture,TechSmithSnagIt_Architecture,VLCPlayer_Architecture,VMwareTools_Architecture,WinMerge_Architecture,Wireshark_Architecture,IrfanView_Language,MSOffice_Language,MSEdgeWebView2,MSEdgeWebView2_Architecture,AutodeskDWGTrueView,MindView7,MindView7_Language,PDFsam,MSOfficeVersion,OpenShellMenu,PDFForgeCreator,TotalCommander,LogMeInGoToMeeting_Installer,MSAzureDataStudio_Installer,MSVisualStudioCode_Installer,MS365Apps_Installer,MSTeams_Installer,Zoom_Installer,MSOneDrive_Installer,Slack_Installer,pdfforgePDFCreatorChannel,TotalCommander_Architecture,Repository,CleanUpStartMenu,MSVisualCPlusPlusRuntime,MSVisualCPlusPlusRuntimeRelease -ErrorAction SilentlyContinue
 
     If (!(Test-Path -Path "$PSScriptRoot\img\Logo_DEYDA.png")) {
         If (!(Test-Path -Path "$PSScriptRoot\img")) { New-Item -Path "$PSScriptRoot\img" -ItemType Directory | Out-Null }
@@ -12109,28 +12109,31 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             $ReaderDP = Get-AdobeAcrobatReaderDCAdmx
             $VersionP = $ReaderDP.version
             $URL = $ReaderDP.uri
-            $URL = $URL.Split(":")[1]
-            $URL = "http:" + "$URL"
             Add-Content -Path "$FWFile" -Value "$URL"
             $InstallerTypeP = "zip"
             $SourceP = "$PackageNameP" + "." + "$InstallerTypeP"
             Write-Host "Starting download of $Product ADMX files version $VersionP"
             If ($WhatIf -eq '0') {
-                Invoke-WebRequest -Uri $URL -OutFile ("$PSScriptRoot\$Product\" + ($SourceP))
-                expand-archive -path "$PSScriptRoot\$Product\$SourceP" -destinationpath "$PSScriptRoot\$Product"
-                Remove-Item -Path "$PSScriptRoot\$Product\$SourceP" -Force -ErrorAction SilentlyContinue
-                If (Test-Path -Path "$PSScriptRoot\_ADMX\$Product") {Remove-Item -Path "$PSScriptRoot\_ADMX\$Product" -Force -Recurse}
-                If (!(Test-Path -Path "$PSScriptRoot\_ADMX\$Product")) { New-Item -Path "$PSScriptRoot\_ADMX\$Product" -ItemType Directory | Out-Null }
-                Move-Item -Path "$PSScriptRoot\$Product\AcrobatReaderDC.admx" -Destination "$PSScriptRoot\_ADMX\$Product" -ErrorAction SilentlyContinue
-                If (!(Test-Path -Path "$PSScriptRoot\_ADMX\$Product\en-US")) { New-Item -Path "$PSScriptRoot\_ADMX\$Product\en-US" -ItemType Directory | Out-Null }
-                If ((Test-Path "$PSScriptRoot\_ADMX\$Product\en-US\AcrobatReaderDC.adml" -PathType leaf)) {
-                    Remove-Item -Path "$PSScriptRoot\_ADMX\$Product\en-US\AcrobatReaderDC.adml" -ErrorAction SilentlyContinue
+                $AdmxZipPath = Join-Path "$PSScriptRoot\$Product" $SourceP
+                try {
+                    if ($URL -match '^ftp://') { (New-Object System.Net.WebClient).DownloadFile($URL,$AdmxZipPath) }
+                    else { Invoke-WebRequest -UseBasicParsing -Uri $URL -OutFile $AdmxZipPath -ErrorAction Stop }
+                    if (-not (Test-Path -LiteralPath $AdmxZipPath -PathType Leaf) -or (Get-Item -LiteralPath $AdmxZipPath).Length -le 0) { throw "Adobe Reader ADMX archive was not downloaded or is empty: $AdmxZipPath" }
+                    Expand-Archive -LiteralPath $AdmxZipPath -DestinationPath "$PSScriptRoot\$Product" -Force -ErrorAction Stop
+                    Remove-Item -LiteralPath $AdmxZipPath -Force -ErrorAction SilentlyContinue
+                    if (Test-Path -LiteralPath "$PSScriptRoot\_ADMX\$Product") { Remove-Item -LiteralPath "$PSScriptRoot\_ADMX\$Product" -Force -Recurse }
+                    New-Item -Path "$PSScriptRoot\_ADMX\$Product\en-US" -ItemType Directory -Force | Out-Null
+                    Move-Item -LiteralPath "$PSScriptRoot\$Product\AcrobatReaderDC.admx" -Destination "$PSScriptRoot\_ADMX\$Product" -ErrorAction Stop
+                    Move-Item -LiteralPath "$PSScriptRoot\$Product\en-US\AcrobatReaderDC.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction Stop
+                    Remove-Item -Path "$PSScriptRoot\$Product\en-US" -Force -Recurse -ErrorAction SilentlyContinue
+                    Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('AcrobatReaderDC.admx','en-US\AcrobatReaderDC.adml')
+                    Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
+                } catch {
+                    Write-Host -ForegroundColor Red "Adobe Reader ADMX download or staging failed: $($_.Exception.Message)"
+                    DS_WriteLog "E" "Adobe Reader ADMX download or staging failed: $($_.Exception.Message)" $LogFile
+                    Remove-Item -LiteralPath $AdmxZipPath -Force -ErrorAction SilentlyContinue
                 }
-                Move-Item -Path "$PSScriptRoot\$Product\en-US\AcrobatReaderDC.adml" -Destination "$PSScriptRoot\_ADMX\$Product\en-US" -ErrorAction SilentlyContinue
-                Remove-Item -Path "$PSScriptRoot\$Product\en-US" -Force -Recurse
             }
-            if ($WhatIf -eq '0') { Assert-ADMXFolder -DestinationFolder "$PSScriptRoot\_ADMX\$Product" -RequiredFiles @('AcrobatReaderDC.admx','en-US\AcrobatReaderDC.adml') }
-            Write-Host -ForegroundColor Green "Download of the new ADMX files version $VersionP finished!"
             Write-Output ""
         }
         Else {
@@ -12798,7 +12801,7 @@ Write-Host -BackgroundColor Black -ForegroundColor Green "Evergreen module initi
             Write-Host -ForegroundColor Yellow "ShareFile's official release page did not return a readable version; verify the page or download manually from https://docs.sharefile.com/en-us/sharefile/sharefile-downloads."
             Write-Output ""
         }
-        ElseIf (!$CurrentVersion -or $CurrentVersion -lt $Version) {
+        ElseIf (!(ConvertTo-NeverRedComparableVersion $CurrentVersion) -or (ConvertTo-NeverRedComparableVersion $CurrentVersion) -lt (ConvertTo-NeverRedComparableVersion $Version)) {
             Write-Host -ForegroundColor Green "Update available"
             If ($WhatIf -eq '0') {
                 If (!(Test-Path -Path "$PSScriptRoot\Citrix\$Product")) { New-Item -Path "$PSScriptRoot\Citrix\$Product" -ItemType Directory | Out-Null }
@@ -20015,6 +20018,19 @@ If ($Install -eq "1") {
             Sort-Object -Property Version -Descending |
             Select-Object -First 1
         }
+        If (!$WSA) {
+            $WorkspaceUninstallEntries = @(
+                'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            ) | ForEach-Object {
+                Get-ItemProperty -Path $_ -ErrorAction SilentlyContinue |
+                    Where-Object { $_.DisplayName -like '*Citrix Workspace*' -and $_.DisplayVersion -match '^\d+(\.\d+){1,3}$' }
+            }
+            $WSA = $WorkspaceUninstallEntries |
+                Sort-Object { try { [version]$_.DisplayVersion } catch { [version]'0.0' } } -Descending |
+                Select-Object -First 1 -ExpandProperty DisplayVersion
+        }
+
         # Normalize versions
         $VersionCompare = $null
         $WSACompare     = $null
@@ -20042,8 +20058,11 @@ If ($Install -eq "1") {
         Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
         Write-Host "Current Version:  $WSA"
-        $CWAInstallRoot = if ($CitrixWorkspaceAppArchitectureClear -eq 'x86') { Join-Path ${env:ProgramFiles(x86)} 'Citrix\ICA Client' } else { Join-Path $env:ProgramFiles 'Citrix\ICA Client' }
-        $CWAArchitectureMatches = Test-Path -LiteralPath $CWAInstallRoot
+        $CWAInstallRoots = @(
+            (Join-Path $env:ProgramFiles 'Citrix\ICA Client'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Citrix\ICA Client')
+        )
+        $CWAArchitectureMatches = @($CWAInstallRoots | Where-Object { Test-Path -LiteralPath $_ -PathType Container }).Count -gt 0
         If (!$WSACompare -or ($WSACompare -lt $VersionCompare) -or !$CWAArchitectureMatches) {
             DS_WriteLog "I" "Uninstall $Product" $LogFile
             Write-Host -ForegroundColor Green "Update available"
@@ -21340,7 +21359,7 @@ If ($Install -eq "1") {
             $Version = $ImageGlassD.Version
         }
         $ImageGlassV = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "ImageGlass"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
-        $ChromeLog = "$LogTemp\ImageGlass.log"
+        $ImageGlassLog = "$LogTemp\ImageGlass.log"
         If (!$ImageGlassV) {
             $ImageGlassV = (Get-ItemProperty HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -eq "ImageGlass"}).DisplayVersion | Sort-Object -Property Version -Descending | Select-Object -First 1
         }
@@ -25139,6 +25158,7 @@ If ($Install -eq "1") {
         }
         $PDF24CreatorInstaller = "PDF24Creator.msi"
         $PDF24CreatorLog = "$LogTemp\PDF24Creator.log"
+        if (-not (Test-Path -LiteralPath $LogTemp -PathType Container)) { New-Item -Path $LogTemp -ItemType Directory -Force | Out-Null }
         $InstallMSI = "$PSScriptRoot\$Product\$PDF24CreatorInstaller"
         Write-Host -ForegroundColor Magenta "Install $Product"
         Write-Host "Download Version: $Version"
@@ -25150,7 +25170,7 @@ If ($Install -eq "1") {
                 "/i"
                 "`"$InstallMSI`""
                 "/qn"
-                "/L*V $PDF24CreatorLog"
+                "/L*V `"$PDF24CreatorLog`""
                 "DESKTOPICONS=No"
                 "FAXPRINTER=No"
                 "REGISTERREADER=No"
