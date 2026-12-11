@@ -8,12 +8,13 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.69
+  Version:          2.11.71
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-09        Compare ControlUp Agent versions numerically / Add optional ControlUp Agent Registration Key field and pass RegistrationKey to MSI when provided / Add optional Citrix App Layering Office 365 preparation after verified Microsoft 365 Apps installation
+  2026-12-11        Remove optional Citrix App Layering Office 365 preparation feature at user request / Accept Evergreen PowerShell 7.4 Invoke-WebRequest timeout and resume parameters in the retry wrapper
+  2026-12-09        Compare ControlUp Agent versions numerically / Add optional ControlUp Agent Registration Key field and pass RegistrationKey to MSI when provided
   2026-12-08        Check AppReadiness service before Teams 2 installation and warn when disabled or stopped / Include Teams bootstrapper HRESULT and provisioning-log path in install error / Avoid Citrix Workspace uninstall when equal versions have an ambiguous architecture path / Report confirmed architecture mismatch before reinstalling / Show full install-log path when NeverRed finishes with logged errors / Diagnose Teams registration for current user, all users, and provisioned profiles / Show Teams install failures in console and log / Skip Teams customizations unless installation is verified / Stop the full NeverRed install run after FSLogix uninstallation and restart request / Force restart and exit the script so later apps do not start before reboot / Add warning-only SHA-256 integrity audit for downloaded files / Compare trusted Evergreen checksums and pinned product hashes when available / Log calculated SHA-256 when no trusted checksum is published / Consolidate repeated GitHub rate-limit warnings into one actionable notice / Normalize Evergreen Open-Shell metadata after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
   2026-12-06        Filter known VcRedist remote-manifest fallback warning while retaining unrelated warnings / Clarify Microsoft Teams 2 cached version higher than manifest / Avoid GitHub API rate limits during self-update checks / Compare self-update versions numerically and show check failures / Detect Microsoft 365 Click-to-Run installed build / Verify Office install and uninstall postconditions before reporting errors / Redownload missing or empty Microsoft 365 CDN build payload / Show concise validated Office download status / Skip Microsoft 365 Apps install after uninstall failure / Remove Office process table from output / Validate Office Deployment Tool exit status / Report download success only after Office CDN payload verification / Resolve Office Deployment Tool setup.exe from its working directory and validate the executable before launch / Check FSLogix installer paths and exit codes / Skip post setup after failed installation / Preserve payloads after failed installation / Validate and stage FSLogix installers from the selected architecture Release folder before recording the version / Preserve FSLogix payloads when staging fails / Report completed Evergreen apps cache check/sync with local cache version
@@ -664,53 +665,6 @@ Function ConvertTo-NeverRedComparableVersion {
     try { return [version]($Parts -join '.') } catch { return $null }
 }
 
-Function Invoke-CitrixOffice365LayerPreparation {
-    [CmdletBinding()]
-    Param ()
-
-    $ScriptsFolder = Join-Path $env:windir 'Setup\Scripts'
-    $OfficePrepScript = Join-Path $ScriptsFolder 'Office2013Windows81_PREP.cmd'
-    $ProcessOfficeMarker = Join-Path $ScriptsFolder 'ProcessOffice365.txt'
-    $OfficeActivateMarker = Join-Path $ScriptsFolder 'kmsdir\OfficeActivate.txt'
-    $OfficeStore = Join-Path $env:windir 'System32\spp\store\2.0'
-    $FromLayerFolder = Join-Path $OfficeStore 'FromLayer'
-    $WinLicenseFolder = Join-Path $env:ProgramFiles 'Unidesk\winlicense'
-
-    if (-not (Test-Path -LiteralPath $OfficePrepScript -PathType Leaf)) {
-        throw "Citrix App Layering Office preparation script was not found: $OfficePrepScript"
-    }
-    if (-not (Test-Path -LiteralPath $OfficeStore -PathType Container)) {
-        throw "The Microsoft Software Protection Platform store was not found: $OfficeStore"
-    }
-
-    $CreatedProcessMarker = -not (Test-Path -LiteralPath $ProcessOfficeMarker -PathType Leaf)
-    try {
-        if ($CreatedProcessMarker) { New-Item -Path $ProcessOfficeMarker -ItemType File -Force -ErrorAction Stop | Out-Null }
-
-        $PrepArguments = '/d /c "' + $OfficePrepScript + '"'
-        $PrepProcess = Start-Process -FilePath $env:ComSpec -ArgumentList $PrepArguments -WorkingDirectory $ScriptsFolder -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
-        if ($PrepProcess.ExitCode -ne 0) {
-            throw "Office preparation script returned exit code $($PrepProcess.ExitCode)."
-        }
-
-        $FromLayerReady = (Test-Path -LiteralPath (Join-Path $FromLayerFolder 'data.dat') -PathType Leaf) -and
-            (Test-Path -LiteralPath (Join-Path $FromLayerFolder 'tokens.dat') -PathType Leaf)
-        $WinLicenseReady = (Test-Path -LiteralPath (Join-Path $WinLicenseFolder 'data.dat') -PathType Leaf) -and
-            (Test-Path -LiteralPath (Join-Path $WinLicenseFolder 'tokens.dat') -PathType Leaf)
-        if (-not ($FromLayerReady -or $WinLicenseReady)) {
-            throw 'Office preparation script completed without creating the expected FromLayer or winlicense data.dat/tokens.dat files.'
-        }
-
-        $KmsFolder = Split-Path -Parent $OfficeActivateMarker
-        if (-not (Test-Path -LiteralPath $KmsFolder -PathType Container)) { New-Item -Path $KmsFolder -ItemType Directory -Force -ErrorAction Stop | Out-Null }
-        if (-not (Test-Path -LiteralPath $OfficeActivateMarker -PathType Leaf)) { New-Item -Path $OfficeActivateMarker -ItemType File -Force -ErrorAction Stop | Out-Null }
-    }
-    catch {
-        if ($CreatedProcessMarker) { Remove-Item -LiteralPath $ProcessOfficeMarker -Force -ErrorAction SilentlyContinue }
-        throw
-    }
-}
-
 Function Get-MicrosoftPowerBIReportBuilderRelease {
     [CmdletBinding()]
     Param ()
@@ -936,6 +890,10 @@ function Invoke-WebRequestWithRetry {
 
         [string]$OutFile,
 
+        [string]$Proxy,
+
+        [System.Management.Automation.PSCredential]$ProxyCredential,
+
         [switch]$UseBasicParsing,
 
         [switch]$UseDefaultCredentials,
@@ -950,7 +908,13 @@ function Invoke-WebRequestWithRetry {
 
         [int]$MaximumRedirection,
 
-        [int]$TimeoutSec
+        [int]$TimeoutSec,
+
+        [int]$ConnectionTimeoutSeconds,
+
+        [int]$OperationTimeoutSeconds,
+
+        [switch]$Resume
     )
 
     $RequestParameters = @{}
@@ -961,6 +925,14 @@ function Invoke-WebRequestWithRetry {
 
     if ($PSBoundParameters.ContainsKey('OutFile')) {
         $RequestParameters.OutFile = $OutFile
+    }
+
+    if ($PSBoundParameters.ContainsKey('Proxy')) {
+        $RequestParameters.Proxy = $Proxy
+    }
+
+    if ($PSBoundParameters.ContainsKey('ProxyCredential')) {
+        $RequestParameters.ProxyCredential = $ProxyCredential
     }
 
     if ($UseBasicParsing.IsPresent) {
@@ -987,6 +959,11 @@ function Invoke-WebRequestWithRetry {
         $RequestParameters.UserAgent = $UserAgent
     }
 
+    $SupportsModernTimeoutParameters = $PSVersionTable.PSVersion -ge [version]'7.4'
+    if ($PSBoundParameters.ContainsKey('Resume') -and $PSVersionTable.PSVersion -ge [version]'6.1') {
+        $RequestParameters.Resume = $true
+    }
+
     if ($PSBoundParameters.ContainsKey('MaximumRedirection')) {
         $RequestParameters.MaximumRedirection = $MaximumRedirection
     }
@@ -994,15 +971,24 @@ function Invoke-WebRequestWithRetry {
         $RequestParameters.MaximumRedirection = $Script:WebRequestMaxRedirection
     }
 
-    if ($PSBoundParameters.ContainsKey('TimeoutSec')) {
+    if ($SupportsModernTimeoutParameters -and $PSBoundParameters.ContainsKey('ConnectionTimeoutSeconds')) {
+        $RequestParameters.ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds
+    }
+    elseif ($PSBoundParameters.ContainsKey('TimeoutSec')) {
         $RequestParameters.TimeoutSec = $TimeoutSec
     }
     elseif ($PSBoundParameters.ContainsKey('OutFile')) {
         # File downloads may be large: allow more time so big installers finish, while a dead URL is still bounded and can't hang forever.
-        $RequestParameters.TimeoutSec = $Script:WebRequestDownloadTimeoutSec
+        if ($SupportsModernTimeoutParameters) { $RequestParameters.ConnectionTimeoutSeconds = $Script:WebRequestDownloadTimeoutSec }
+        else { $RequestParameters.TimeoutSec = $Script:WebRequestDownloadTimeoutSec }
     }
     else {
-        $RequestParameters.TimeoutSec = $Script:WebRequestTimeoutSec
+        if ($SupportsModernTimeoutParameters) { $RequestParameters.ConnectionTimeoutSeconds = $Script:WebRequestTimeoutSec }
+        else { $RequestParameters.TimeoutSec = $Script:WebRequestTimeoutSec }
+    }
+
+    if ($SupportsModernTimeoutParameters -and $PSBoundParameters.ContainsKey('OperationTimeoutSeconds')) {
+        $RequestParameters.OperationTimeoutSeconds = $OperationTimeoutSeconds
     }
 
     for ($Attempt = 1; $Attempt -le $Script:WebRequestRetryCount; $Attempt++) {
@@ -5323,7 +5309,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.69"
+$eVersion = "2.11.71"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -6901,7 +6887,6 @@ $inputXML = @"
                     <Label x:Name="Label_MS365Apps_Text" Content="When a custom file is uploaded, the settings for" HorizontalContentAlignment="Center" HorizontalAlignment="Left" Margin="6,415,0,0" Grid.Row="1" VerticalAlignment="Top" Grid.Column="3" FontSize="10" Width="289"/>
                     <Label x:Name="Label_MS365Apps_Text2" Content="the XML made in the GUI will be overwritten." HorizontalContentAlignment="Center" HorizontalAlignment="Left" Margin="6,427,0,0" Grid.Row="1" VerticalAlignment="Top" Grid.Column="3" FontSize="10" Width="289"/>
                     <Button x:Name="Button_Browse" Content="Browse" HorizontalAlignment="Left" Margin="295,427,0,0" VerticalAlignment="Top" Width="90" Height="26" Grid.Column="3" Grid.Row="1"/>
-                    <CheckBox x:Name="Checkbox_MS365CitrixOptimization" Content="Citrix App Layering: Process Office 365 after install" HorizontalAlignment="Left" Margin="8,466,0,0" VerticalAlignment="Top" Grid.Column="3" Grid.Row="1" Width="376" ToolTip="Runs Office2013Windows81_PREP.cmd after a successful Microsoft 365 Apps installation and creates the ProcessOffice365/OfficeActivate markers."/>
                     <Button x:Name="Button_Start_Detail" Content="Start" Background="#27864B" BorderBrush="#216E3D" HorizontalAlignment="Right" Margin="0,0,218,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" Grid.Row="1"><Button.Style><Style TargetType="Button"><Setter Property="Foreground" Value="White"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="Black"/></Trigger></Style.Triggers></Style></Button.Style></Button>
                     <Button x:Name="Button_Cancel_Detail" Content="Cancel" HorizontalAlignment="Right" Margin="0,0,128,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" Grid.Row="1"/>
                     <Button x:Name="Button_Save_Detail" Content="Save" HorizontalAlignment="Right" Margin="0,0,38,40" VerticalAlignment="Bottom" Width="75" Grid.Column="3" ToolTip="Save Selected Software in LastSetting.txt or -GUIFile Parameter file" Grid.Row="1"/>
@@ -7590,13 +7575,6 @@ $inputXML = @"
 
     # Read local ControlUp files to get the settings of the last session.
     $ScriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
-
-    $Script:MS365CitrixOptimization = $false
-    $MS365CitrixOptimizationPath = Join-Path $ScriptRoot 'MS365CitrixOptimization.txt'
-    if (Test-Path -LiteralPath $MS365CitrixOptimizationPath -PathType Leaf) {
-        try { $Script:MS365CitrixOptimization = [bool]::Parse((Get-Content -LiteralPath $MS365CitrixOptimizationPath -Raw).Trim()) } catch { $Script:MS365CitrixOptimization = $false }
-    }
-    $WPFCheckbox_MS365CitrixOptimization.IsChecked = $Script:MS365CitrixOptimization
 
     if (Test-Path "$ScriptRoot\ControlUp Agent\AuthKey.txt" -PathType Leaf) {
         $ControlUpAgentAuthKey = Get-Content "$ScriptRoot\ControlUp Agent\AuthKey.txt" -Raw
@@ -8798,8 +8776,6 @@ $inputXML = @"
         $Script:IrfanView_Language = $WPFBox_IrfanView_Language.SelectedIndex
         $Script:MSOffice_Language = $WPFBox_MSOffice_Language.SelectedIndex
         $Script:MS365Apps_Path = $WPFTextBox_Filename.Text
-        $Script:MS365CitrixOptimization = [bool]$WPFCheckbox_MS365CitrixOptimization.IsChecked
-        Set-Content -LiteralPath "$PSScriptRoot\MS365CitrixOptimization.txt" -Value ([string]$Script:MS365CitrixOptimization) -Encoding UTF8
         $Script:MSEdgeWebView2_Architecture = $WPFBox_MSEdgeWebView2_Architecture.SelectedIndex
         $Script:MindView7_Language = $WPFBox_MindView7_Language.SelectedIndex
         $Script:MSOfficeVersion = $WPFBox_MSOffice.SelectedIndex
@@ -22294,40 +22270,6 @@ If ($Install -eq "1") {
                 } else {
                     Write-Host -ForegroundColor Red "Error installing $Product (Error: $($_.Exception.Message))"
                     DS_WriteLog "E" "Error installing $Product (Error: $($_.Exception.Message))" $LogFile
-                }
-            }
-            $CitrixOfficeOptimizationSelected = $false
-            $CitrixOfficeOptimizationSetting = Get-Content -LiteralPath "$PSScriptRoot\MS365CitrixOptimization.txt" -Raw -ErrorAction SilentlyContinue
-            if ($CitrixOfficeOptimizationSetting) {
-                try { $CitrixOfficeOptimizationSelected = [bool]::Parse($CitrixOfficeOptimizationSetting.Trim()) } catch { $CitrixOfficeOptimizationSelected = $false }
-            }
-            if ($CitrixOfficeOptimizationSelected) {
-                if ($WhatIf -eq '0') {
-                    $OfficeVersionForCitrixPrep = Get-Microsoft365AppsInstalledVersion
-                    $OfficeVersionForCitrixPrepObject = $null
-                    $RequestedOfficeVersionObject = $null
-                    $OfficeVersionForCitrixPrepIsValid = [version]::TryParse([string]$OfficeVersionForCitrixPrep, [ref]$OfficeVersionForCitrixPrepObject)
-                    $RequestedOfficeVersionIsValid = [version]::TryParse([string]$RequestedOfficeVersion, [ref]$RequestedOfficeVersionObject)
-                    if ($OfficeVersionForCitrixPrepIsValid -and $RequestedOfficeVersionIsValid -and $OfficeVersionForCitrixPrepObject -ge $RequestedOfficeVersionObject) {
-                        try {
-                            Write-Host 'Run Citrix App Layering Office 365 preparation'
-                            DS_WriteLog 'I' 'Run Citrix App Layering Office 365 preparation after verified Microsoft 365 Apps installation.' $LogFile
-                            Invoke-CitrixOffice365LayerPreparation
-                            Write-Host -ForegroundColor Green 'Citrix App Layering Office 365 preparation finished!'
-                            DS_WriteLog 'I' 'Citrix App Layering Office 365 preparation finished.' $LogFile
-                        }
-                        catch {
-                            Write-Host -ForegroundColor Red "Error preparing Citrix App Layering Office 365 (Error: $($_.Exception.Message))"
-                            DS_WriteLog 'E' "Error preparing Citrix App Layering Office 365 (Error: $($_.Exception.Message))" $LogFile
-                        }
-                    }
-                    else {
-                        Write-Host -ForegroundColor Yellow 'Citrix App Layering Office 365 preparation skipped because the requested Microsoft 365 Apps build was not verified after installation.'
-                        DS_WriteLog 'E' 'Citrix App Layering Office 365 preparation skipped because the requested Microsoft 365 Apps build was not verified after installation.' $LogFile
-                    }
-                }
-                else {
-                    Write-Host -ForegroundColor Cyan 'WhatIf is enabled; Citrix App Layering Office 365 preparation is skipped.'
                 }
             }
             }
