@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.74
+  Version:          2.11.75
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net / www.deyda-consulting.de>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-11        Require exact non-empty M365 build payload and explicitly skip uninstall/install when payload verification fails / Report Office CDN download exit code / Verify M365 installation before update-task/policy customization and only customize in Machine Based mode / Route Evergreen cache downloads through a temporary module-scoped Invoke-WebRequest compatibility wrapper / Detect native Invoke-WebRequest parameters instead of assuming support by PowerShell version / Keep cache sync unconfirmed when the SHA256 manifest download fails / Remove optional Citrix App Layering Office 365 preparation feature at user request
+  2026-12-11        Correct and verify M365 ODT SourcePath against the actual repository channel folder before download and before uninstall / Require exact non-empty M365 build payload and explicitly skip uninstall/install when payload verification fails / Report Office CDN download exit code / Verify M365 installation before update-task/policy customization and only customize in Machine Based mode / Route Evergreen cache downloads through a temporary module-scoped Invoke-WebRequest compatibility wrapper / Detect native Invoke-WebRequest parameters instead of assuming support by PowerShell version / Keep cache sync unconfirmed when the SHA256 manifest download fails / Remove optional Citrix App Layering Office 365 preparation feature at user request
   2026-12-09        Compare ControlUp Agent versions numerically / Add optional ControlUp Agent Registration Key field and pass RegistrationKey to MSI when provided
   2026-12-08        Check AppReadiness service before Teams 2 installation and warn when disabled or stopped / Include Teams bootstrapper HRESULT and provisioning-log path in install error / Avoid Citrix Workspace uninstall when equal versions have an ambiguous architecture path / Report confirmed architecture mismatch before reinstalling / Show full install-log path when NeverRed finishes with logged errors / Diagnose Teams registration for current user, all users, and provisioned profiles / Show Teams install failures in console and log / Skip Teams customizations unless installation is verified / Stop the full NeverRed install run after FSLogix uninstallation and restart request / Force restart and exit the script so later apps do not start before reboot / Add warning-only SHA-256 integrity audit for downloaded files / Compare trusted Evergreen checksums and pinned product hashes when available / Log calculated SHA-256 when no trusted checksum is published / Consolidate repeated GitHub rate-limit warnings into one actionable notice / Normalize Evergreen Open-Shell metadata after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
@@ -1280,6 +1280,40 @@ Function Test-OfficeConfigurationXml {
     catch { throw "Office configuration XML is invalid: $($_.Exception.Message)" }
     if ($configuration.DocumentElement.LocalName -ne 'Configuration') { throw "Office configuration XML must have a Configuration root element: $Path" }
     return $configuration
+}
+
+Function Set-OfficeConfigurationSourcePath {
+    Param (
+        [Parameter(Mandatory=$true)][string]$Path,
+        [Parameter(Mandatory=$true)][string]$SourcePath,
+        [switch]$WhatIf
+    )
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
+        throw "Microsoft 365 Apps repository channel folder does not exist: $SourcePath"
+    }
+    $resolvedSourcePath = [System.IO.Path]::GetFullPath($SourcePath).TrimEnd('\')
+    $configuration = Test-OfficeConfigurationXml -Path $Path
+    $addNodes = @($configuration.SelectNodes("//*[local-name()='Add']"))
+    if ($addNodes.Count -ne 1) {
+        throw "Microsoft 365 Apps install.xml must contain exactly one Add element: $Path"
+    }
+    $configuredSourcePath = [string]$addNodes[0].GetAttribute('SourcePath')
+    if ($configuredSourcePath -ne $resolvedSourcePath) {
+        if ($WhatIf) {
+            Write-Host -ForegroundColor Yellow "WhatIf: Microsoft 365 Apps ODT SourcePath would be corrected from '$configuredSourcePath' to '$resolvedSourcePath'."
+        }
+        else {
+            Write-Host -ForegroundColor Yellow "Correcting Microsoft 365 Apps ODT SourcePath from '$configuredSourcePath' to '$resolvedSourcePath'."
+            $addNodes[0].SetAttribute('SourcePath', $resolvedSourcePath)
+            try { $configuration.Save($Path) }
+            catch { throw "Could not save corrected Microsoft 365 Apps ODT SourcePath to '$Path': $($_.Exception.Message)" }
+            DS_WriteLog "I" "Corrected Microsoft 365 Apps ODT SourcePath to '$resolvedSourcePath'." $LogFile
+        }
+    }
+    if (-not (Test-Path -LiteralPath $resolvedSourcePath -PathType Container)) {
+        throw "Microsoft 365 Apps ODT target folder is not accessible: $resolvedSourcePath"
+    }
+    return $resolvedSourcePath
 }
 
 
@@ -5309,7 +5343,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.74"
+$eVersion = "2.11.75"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -22250,9 +22284,22 @@ If ($Install -eq "1") {
         Write-Host "Current Version:  $MS365AppsV"
         If (!$MS365AppsV -or ([version]$MS365AppsV -lt [version]$RequestedOfficeVersion)) {
             Write-Host -ForegroundColor Green "Update available"
+            $OfficeInstallFolder = Join-Path (Join-Path $PSScriptRoot $Product) $MS365AppsChannelClear
+            $OfficeInstallXmlPath = Join-Path $OfficeInstallFolder 'install.xml'
+            $OfficeSourcePathVerified = $false
+            try {
+                $OfficeSourcePath = Set-OfficeConfigurationSourcePath -Path $OfficeInstallXmlPath -SourcePath $OfficeInstallFolder -WhatIf:($WhatIf -eq '1')
+                $OfficeSourcePathVerified = $true
+                Write-Host -ForegroundColor Green "Microsoft 365 Apps ODT target folder verified: $OfficeSourcePath"
+            }
+            catch {
+                $OfficeSourcePathError = $_.Exception.Message
+                Write-Host -ForegroundColor Red "Microsoft 365 Apps ODT source-path check failed; download and Office uninstall/install will be skipped: $OfficeSourcePathError"
+                DS_WriteLog "E" "Microsoft 365 Apps ODT source-path check failed; download and Office uninstall/install skipped: $OfficeSourcePathError" $LogFile
+            }
             # Download Apps 365 install files
-            if ($Download365 -eq 0) {
-                $OfficeBuildPath = "$PSScriptRoot\$Product\$MS365AppsChannelClear\Office\Data\$RequestedOfficeVersion"
+            if ($OfficeSourcePathVerified -and $Download365 -eq 0) {
+                $OfficeBuildPath = Join-Path (Join-Path $OfficeInstallFolder 'Office\Data') $RequestedOfficeVersion
                 $OfficeBuildFiles = @(Get-ChildItem -LiteralPath $OfficeBuildPath -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 })
                 if ($OfficeBuildFiles.Count -eq 0) {
                     if (Test-Path -LiteralPath $OfficeBuildPath) { Remove-Item -LiteralPath $OfficeBuildPath -Recurse -Force -ErrorAction SilentlyContinue }
@@ -22260,7 +22307,7 @@ If ($Install -eq "1") {
                     $DApps365 = @('/download','install.xml')
                     if ($WhatIf -eq '0') {
                         try {
-                            $OfficeDownloadResult = Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DApps365 -WorkingDirectory "$PSScriptRoot\$Product\$MS365AppsChannelClear"
+                            $OfficeDownloadResult = Invoke-OfficeProcess -FilePath ".\setup.exe" -ArgumentList $DApps365 -WorkingDirectory $OfficeInstallFolder
                             Write-Host "Office Deployment Tool download returned exit code $($OfficeDownloadResult.ExitCode)."
                         }
                         catch {
@@ -22271,15 +22318,16 @@ If ($Install -eq "1") {
                     }
                 }
             }
-            else {
+            elseif ($OfficeSourcePathVerified) {
                 Write-Host "Office files already downloaded by repository update."
             }
-            $OfficePayloadVerified = ($WhatIf -eq '1')
+            $OfficePayloadVerified = ($WhatIf -eq '1') -and $OfficeSourcePathVerified
             if ($WhatIf -eq '0') {
-                $OfficeInstallFolder = "$PSScriptRoot\$Product\$MS365AppsChannelClear"
                 $OfficeSetupPath = Join-Path $OfficeInstallFolder $MS365AppsInstaller
                 Write-Host "Checking Microsoft 365 Apps installation files..."
                 try {
+                    if (-not $OfficeSourcePathVerified) { throw "ODT source-path validation failed; Office setup is blocked." }
+                    $OfficeSourcePath = Set-OfficeConfigurationSourcePath -Path $OfficeInstallXmlPath -SourcePath $OfficeInstallFolder
                     if (-not (Test-Path -LiteralPath $OfficeSetupPath -PathType Leaf)) { throw "Office Deployment Tool is missing: $OfficeSetupPath" }
                     Test-OfficeConfigurationXml -Path (Join-Path $OfficeInstallFolder 'install.xml') | Out-Null
                     Test-OfficeConfigurationXml -Path (Join-Path $OfficeInstallFolder 'remove.xml') | Out-Null
