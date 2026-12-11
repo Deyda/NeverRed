@@ -8,12 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.71
-  Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net>
+  Version:          2.11.72
+  Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net / www.deyda-consulting.de>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
-  2026-12-11        Remove optional Citrix App Layering Office 365 preparation feature at user request / Accept Evergreen PowerShell 7.4 Invoke-WebRequest timeout and resume parameters in the retry wrapper
+  2026-12-11        Route Evergreen cache downloads through a temporary module-scoped Invoke-WebRequest compatibility wrapper / Detect native Invoke-WebRequest parameters instead of assuming support by PowerShell version / Keep cache sync unconfirmed when the SHA256 manifest download fails / Remove optional Citrix App Layering Office 365 preparation feature at user request
   2026-12-09        Compare ControlUp Agent versions numerically / Add optional ControlUp Agent Registration Key field and pass RegistrationKey to MSI when provided
   2026-12-08        Check AppReadiness service before Teams 2 installation and warn when disabled or stopped / Include Teams bootstrapper HRESULT and provisioning-log path in install error / Avoid Citrix Workspace uninstall when equal versions have an ambiguous architecture path / Report confirmed architecture mismatch before reinstalling / Show full install-log path when NeverRed finishes with logged errors / Diagnose Teams registration for current user, all users, and provisioned profiles / Show Teams install failures in console and log / Skip Teams customizations unless installation is verified / Stop the full NeverRed install run after FSLogix uninstallation and restart request / Force restart and exit the script so later apps do not start before reboot / Add warning-only SHA-256 integrity audit for downloaded files / Compare trusted Evergreen checksums and pinned product hashes when available / Log calculated SHA-256 when no trusted checksum is published / Consolidate repeated GitHub rate-limit warnings into one actionable notice / Normalize Evergreen Open-Shell metadata after download / Report missing OpenJDK 8 and OpenWebStart metadata as skipped instead of no update / Use local Temurin 8 MSI for OpenJDK 8 / Add Microsoft OpenJDK 21 and 25 to download and install / Restrict OpenJDK to x64 / Accept Microsoft OpenJDK build suffixes such as +1 / Resolve OpenWebStart x64 installer from Karakun release assets / Compare OpenWebStart versions numerically / Normalize OpenJDK build notation by replacing + with 0 for display and comparison / Resolve Screenpresso version and version-specific MSI from official releases / Report unresolved Screenpresso metadata as skipped / Compare Screenpresso versions numerically / Resolve VMware Tools version and installer through Evergreen or Broadcom feed / Resolve Zoom admin MSI x64 through Evergreen / Parse stable and beta WinRAR rows from the current RARLAB tables / Skip these products when valid version or URL metadata is unavailable / Fix Visual Studio Code numeric version comparison / Fix Azure Data Studio version normalization / Resolve Power BI Report Builder from Microsoft Download Center / Confirm Evergreen cache sync completion after compatibility warnings / Fix Citrix Workspace App version and installed-state comparison to prevent reinstall loops / Stop treating identical zero-padded versions as updates / Fix Adobe Reader ADMX URL and verify download/extraction before success / Fix ImageGlass log variable / Create PDF24 log directory and quote MSI log path / Prevent startup Clear-Variable argument-binding error / Fall back to official Microsoft Teams VDI plugin x64 MSI when Citrix returns already-up-to-date code 40032 / Verify plugin DLL after MSI install / Normalize Citrix Workspace app displayed version format / Identify plugin MSI failures as Microsoft Teams VDI plugin and retain verbose MSI log path / Identify Citrix Workspace architecture from its architecture-specific install root / Compare the selected Evergreen architecture and installed Workspace architecture before reporting no update / Use the matching x86 or x64 Microsoft Teams VDI plugin MSI when the bundled plugin is still missing / Select Citrix Workspace release from Evergreen Stream metadata because the response has no Architecture property / Build the official versioned x64 download URI when x64 is selected / Match Citrix Workspace Current or LTSR from Stream or Title metadata because Evergreen responses may omit or vary Stream / Resolve missing Evergreen LTSR metadata from Citrix official LTSR page / Build architecture-specific LTSR installer URL / Use LTSR-specific Citrix install roots for x64 and x86 detection / Keep FSLogix download successful when cleanup of extracted x64 or x86 folder fails on a repository share; log a permission warning
   2026-12-07        Prevent self-update loop by validating GitHub header / runtime version and downloaded / installed files / Run Office Deployment Tool synchronously and capture native exit code directly / Skip redundant FSLogix ADMX copy when source already is the Production target / Remove obsolete FSLogix Stable preference and migrate saved selection to Production / Copy FSLogix installers from architecture Release folder to Production root, remove x64 folder, and write Version_Production.txt after validation / Check Office setup executable, XML files, and non-empty CDN payload before uninstall / Validate ADMX destination core files / Capture Office Deployment Tool exit codes directly / Correct Teams Meeting Add-in machine-wide target path using MSI BinaryVersion / Verify add-in files under the Microsoft-supported versioned path / Set script version to 2.11.35 / Retry MSI installation on Windows Installer busy exit code 1618 / Fix 1Password MSI argument path initialization before install / Detect modern Adobe Acrobat (64-bit) / Use architecture-correct Adobe base installer / Validate Adobe MSP exit code and installed target version / Download Adobe Acrobat Pro through Evergreen ZIP / Validate Setup.exe and install through Adobe bootstrapper / Verify installed target version / Move Adobe ZIP payload into Adobe Pro root / Delete archive and temporary extraction / Track root payload architecture and version / Format Adobe installed version to Evergreen notation
@@ -5309,7 +5309,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.71"
+$eVersion = "2.11.72"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -11469,12 +11469,91 @@ If ($Download -eq "1") {
         $EvergreenUpdateWarnings = @()
         $EvergreenUpdateMessages = @()
         $EvergreenUpdateError = $null
+        $EvergreenHashValidationFailed = $false
+        $EvergreenModule = Get-Module -Name Evergreen | Sort-Object Version -Descending | Select-Object -First 1
+        $PreviousEvergreenInvokeWebRequestAlias = $null
+        $EvergreenInvokeWebRequestAliasInstalled = $false
+
+        # Evergreen calls Invoke-WebRequest from its own module scope. The script-scoped NeverRed
+        # alias is therefore not guaranteed to be visible there. Install a temporary, module-scoped
+        # adapter so Evergreen's hash CSV and release ZIP downloads work with the native parameters
+        # available in the active PowerShell runtime.
+        $EvergreenWebRequestAdapter = {
+            [CmdletBinding()]
+            param(
+                [uri]$Uri,
+                [string]$OutFile,
+                [string]$Proxy,
+                [System.Management.Automation.PSCredential]$ProxyCredential,
+                [switch]$UseBasicParsing,
+                [string]$UserAgent,
+                [int]$TimeoutSec,
+                [int]$ConnectionTimeoutSeconds,
+                [int]$OperationTimeoutSeconds,
+                [switch]$Resume
+            )
+
+            $NativeRequest = Get-Command -Name 'Microsoft.PowerShell.Utility\Invoke-WebRequest' -ErrorAction Stop
+            $NativeParameters = $NativeRequest.Parameters
+            $RequestParameters = @{ Uri = $Uri; ErrorAction = 'Stop' }
+            if ($PSBoundParameters.ContainsKey('OutFile')) { $RequestParameters.OutFile = $OutFile }
+            if ($PSBoundParameters.ContainsKey('Proxy')) { $RequestParameters.Proxy = $Proxy }
+            if ($PSBoundParameters.ContainsKey('ProxyCredential')) { $RequestParameters.ProxyCredential = $ProxyCredential }
+            if ($UseBasicParsing.IsPresent -and $NativeParameters.ContainsKey('UseBasicParsing')) { $RequestParameters.UseBasicParsing = $true }
+            if ($PSBoundParameters.ContainsKey('UserAgent')) { $RequestParameters.UserAgent = $UserAgent }
+
+            if ($NativeParameters.ContainsKey('ConnectionTimeoutSeconds')) {
+                if ($PSBoundParameters.ContainsKey('ConnectionTimeoutSeconds')) { $RequestParameters.ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds }
+                elseif ($PSBoundParameters.ContainsKey('TimeoutSec')) { $RequestParameters.ConnectionTimeoutSeconds = $TimeoutSec }
+            }
+            elseif ($NativeParameters.ContainsKey('TimeoutSec')) {
+                if ($PSBoundParameters.ContainsKey('TimeoutSec')) { $RequestParameters.TimeoutSec = $TimeoutSec }
+                elseif ($PSBoundParameters.ContainsKey('ConnectionTimeoutSeconds')) { $RequestParameters.TimeoutSec = $ConnectionTimeoutSeconds }
+            }
+
+            if ($NativeParameters.ContainsKey('OperationTimeoutSeconds') -and $PSBoundParameters.ContainsKey('OperationTimeoutSeconds')) {
+                $RequestParameters.OperationTimeoutSeconds = $OperationTimeoutSeconds
+            }
+            if ($NativeParameters.ContainsKey('Resume') -and $Resume.IsPresent) { $RequestParameters.Resume = $true }
+
+            & Microsoft.PowerShell.Utility\Invoke-WebRequest @RequestParameters
+        }
+
+        if ($EvergreenModule) {
+            try {
+                $PreviousEvergreenInvokeWebRequestAlias = & $EvergreenModule {
+                    Get-Alias -Name Invoke-WebRequest -ErrorAction SilentlyContinue | Select-Object -First 1
+                }
+                & $EvergreenModule {
+                    param($Adapter)
+                    Set-Item -Path 'Function:script:Invoke-NeverRedEvergreenWebRequest' -Value $Adapter -Force
+                    Set-Alias -Name Invoke-WebRequest -Value Invoke-NeverRedEvergreenWebRequest -Scope Script -Force
+                } $EvergreenWebRequestAdapter
+                $EvergreenInvokeWebRequestAliasInstalled = $true
+            }
+            catch {
+                Write-Warning "Could not install Evergreen's temporary web request compatibility adapter: $($_.Exception.Message)"
+            }
+        }
+
         try {
             Update-Evergreen -WarningAction SilentlyContinue -WarningVariable EvergreenUpdateWarnings -InformationVariable EvergreenUpdateMessages -ErrorAction Stop
         }
         catch {
             $EvergreenUpdateError = $_
             Write-Host -ForegroundColor Red "Evergreen apps cache update failed: $($_.Exception.Message)"
+        }
+        finally {
+            if ($EvergreenInvokeWebRequestAliasInstalled) {
+                & $EvergreenModule {
+                    param($PreviousAlias)
+                    Remove-Item -Path 'Function:script:Invoke-NeverRedEvergreenWebRequest' -Force -ErrorAction SilentlyContinue
+                    Remove-Item -Path 'Alias:script:Invoke-WebRequest' -Force -ErrorAction SilentlyContinue
+                    if ($PreviousAlias) {
+                        Set-Alias -Name Invoke-WebRequest -Value $PreviousAlias.Definition -Scope Script -Force
+                    }
+                } $PreviousEvergreenInvokeWebRequestAlias
+            }
         }
 
         foreach ($EvergreenUpdateWarning in $EvergreenUpdateWarnings) {
@@ -11485,16 +11564,16 @@ If ($Download -eq "1") {
                 [string]$EvergreenUpdateWarning
             }
 
-            # The SHA CSV request can use an Invoke-WebRequest parameter unavailable in Windows PowerShell 5.1.
-            # Keep unrelated warnings visible; Update-Evergreen separately validates the downloaded release ZIP.
-            $KnownParameterCompatibilityWarning = $WarningMessage -match '(?i)(?:parameter cannot be found|no parameter.{0,40}found|kein parameter gefunden|does not contain a parameter).{0,160}\b(?:Resume|OperationTimeoutSeconds|Method)\b'
-            if (-not $KnownParameterCompatibilityWarning) { Write-Warning $WarningMessage }
+            Write-Warning $WarningMessage
+            if ($WarningMessage -match '(?i)Failed to retrieve or parse SHA256 hash file') {
+                $EvergreenHashValidationFailed = $true
+            }
         }
 
         $EvergreenUpdateText = ($EvergreenUpdateMessages | ForEach-Object {
             if ($_ -is [System.Management.Automation.InformationRecord]) { [string]$_.MessageData } else { [string]$_ }
         }) -join ([Environment]::NewLine)
-        $EvergreenUpdateSucceeded = $EvergreenUpdateText -match '(?i)(?:Update complete:\s*v?\d|Local cache matches release version\.|Evergreen apps are up to date\.)'
+        $EvergreenUpdateSucceeded = ($EvergreenUpdateText -match '(?i)(?:Update complete:\s*v?\d|Local cache matches release version\.|Evergreen apps are up to date\.)') -and -not $EvergreenHashValidationFailed
         if (-not $EvergreenUpdateSucceeded -and -not $EvergreenUpdateError) {
             Write-Host -ForegroundColor Yellow "Evergreen did not report a completed sync or current cache version."
         }
