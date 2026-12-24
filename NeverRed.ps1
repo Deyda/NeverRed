@@ -8,11 +8,12 @@ A new folder for every single package will be created, together with a version f
 the script checks the version number and will update the package.
 
 .NOTES
-  Version:          2.11.77
+  Version:          2.11.78
   Author:           Manuel Winkel / Deyda Consulting GmbH <www.deyda.net / www.deyda-consulting.de>
   Creation Date:    2021-01-29
 
   // NOTE: Purpose/Change
+  2026-12-24        Compare provisioned Teams versions under LocalSystem, avoid redundant deployment and check the bundled Outlook add-in independently
   2026-12-23        Skip per-user Teams AppX registration under LocalSystem and verify machine provisioning instead
   2026-12-17        Set Microsoft 365 Apps EnableAutomaticUpdates policy to 0 for verified Machine Based installations
   2026-12-11        Correct and verify M365 ODT SourcePath against the actual repository channel folder before download and before uninstall / Require exact non-empty M365 build payload and explicitly skip uninstall/install when payload verification fails / Report Office CDN download exit code / Verify M365 installation before update-task/policy customization and only customize in Machine Based mode / Route Evergreen cache downloads through a temporary module-scoped Invoke-WebRequest compatibility wrapper / Detect native Invoke-WebRequest parameters instead of assuming support by PowerShell version / Keep cache sync unconfirmed when the SHA256 manifest download fails / Remove optional Citrix App Layering Office 365 preparation feature at user request
@@ -5352,7 +5353,7 @@ $script:NeverRedTeams1UnsupportedNoticeShown = $false
 
 # Is there a newer NeverRed Script version?
 # ========================================================================================================================================
-$eVersion = "2.11.77"
+$eVersion = "2.11.78"
 $WebVersion = ""
 $RemoteCommitSha = "master"
 $RemoteBlobSha = ""
@@ -24275,7 +24276,7 @@ If ($Install -eq "1") {
             }
             if (-not $TeamsNew -and $TeamsProvisionedPackages.Count -gt 0) {
                 $TeamsProvisionedVersion = ($TeamsProvisionedPackages | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1).Version
-                Write-Host -ForegroundColor Yellow "Microsoft Teams is provisioned for new profiles (version $TeamsProvisionedVersion), but is not registered for the current account. NeverRed will attempt registration during installation."
+                Write-Host -ForegroundColor Yellow "Microsoft Teams is provisioned for new profiles (version $TeamsProvisionedVersion), but is not registered for the current account."
             }
             If ($TeamsNew) {
                 $TeamsSplit = $TeamsNew.split(".")
@@ -24291,7 +24292,19 @@ If ($Install -eq "1") {
             Write-Host -ForegroundColor Magenta "Install $Product $MSTeamsNewArchitectureClear"
             Write-Host "Download Version: $Version"
             Write-Host "Current Version:  $TeamsNew"
-            If ($TeamsNew -ne $Version) {
+            $TeamsIsSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
+            $TeamsTargetVersion = $null
+            $TeamsMachineReady = $false
+            if ($TeamsIsSystem -and [version]::TryParse([string]$Version, [ref]$TeamsTargetVersion)) {
+                $TeamsMachineReady = @($TeamsProvisionedPackages | Where-Object {
+                    $_.PackageName -match "_$($MSTeamsNewArchitectureClear)_" -and [version]$_.Version -ge $TeamsTargetVersion
+                }).Count -gt 0
+            }
+            If ($TeamsMachineReady -or $TeamsNew -ne $Version) {
+            $TeamsInstallSucceeded = $TeamsMachineReady
+            if ($TeamsMachineReady) {
+                Write-Host -ForegroundColor Cyan "Teams target version or newer is already provisioned. Skipping Teams reinstall and checking the Outlook add-in."
+            } else {
             if ($WhatIf -eq '0') {
                 try {
                     $AppReadinessService = Get-CimInstance -ClassName Win32_Service -Filter "Name='AppReadiness'" -ErrorAction Stop
@@ -24339,27 +24352,6 @@ If ($Install -eq "1") {
                             }
                             Write-Host -ForegroundColor Green "Uninstall Old Teams finished!"
                         }
-                        If (Test-Path -Path "HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\") {
-                            $UninstallTeamsMeeting = (Get-ItemProperty HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Microsoft Teams Meeting*"}).UninstallString
-                        }
-                        If (!$UninstallTeamsMeeting) {
-                            If (Test-Path -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\") {
-                                $UninstallTeamsMeeting = (Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object {$_.DisplayName -like "*Microsoft Teams Meeting*"}).UninstallString
-                            }
-                        }
-                        If ($UninstallTeamsMeeting){
-                            Write-Host -ForegroundColor Green "Old Teams Meeting AddIn detected. Uninstall Old Teams Meeting AddIn."
-                            If ($WhatIf -eq '0') {
-                                $UninstallTeamsMeeting = $UninstallTeamsMeeting -Replace("MsiExec.exe /I","")
-                                Start-Process -FilePath msiexec.exe -ArgumentList "/X $UninstallTeamsMeeting /qn /L*V $TeamsLog"
-                                Start-Sleep 20
-                            }
-                            Write-Host -ForegroundColor Green "Uninstall Old Teams Meeting AddIn finished!"
-                            Get-Content $TeamsLog -ErrorAction SilentlyContinue | Add-Content $LogFile -Encoding ASCII -ErrorAction SilentlyContinue
-                            Remove-Item $TeamsLog -ErrorAction SilentlyContinue
-                            #Write-Host -ForegroundColor Green "Uninstall old Teams finished!" -Verbose
-                            DS_WriteLog "I" "Uninstall Old Teams finished!" $LogFile
-                        }    
                     } Catch {
                         Write-Host -ForegroundColor Red "Error uninstalling old Teams (Error: $($Error[0]))"
                         DS_WriteLog "E" "Error uninstalling old Teams (Error: $($Error[0]))" $LogFile       
@@ -24512,6 +24504,7 @@ If ($Install -eq "1") {
                     Write-Host -ForegroundColor Red $TeamsInstallError
                     DS_WriteLog "E" "Error installing $Product $MSTeamsNewArchitectureClear (Error: $($Error[0]))" $LogFile
                 }
+                } # Teams installation required
                 If ($TeamsInstallSucceeded) {
                 Write-Host "Customize $Product"
                 reg add "HKLM\SOFTWARE\WOW6432Node\Citrix\WebSocketService" /v ProcessWhitelist /t REG_Multi_SZ /d msedgewebview2.exe /f | Out-Null
@@ -24522,17 +24515,12 @@ If ($Install -eq "1") {
                 #New-Item -ItemType File -Path "$env:USERPROFILE\AppData\Roaming\Microsoft\Teams\settings.json"
                 Write-Host "Install $Product Add-In for Outlook"
                 Try {
-                    $Teams_bootstraper_exe = "$PSScriptRoot\$Product\teamsbootstrapper.exe"
-                    if (Test-Path -LiteralPath $Teams_bootstraper_exe -PathType Leaf) {
-                        & $Teams_bootstraper_exe --installTMA *> $null
-                        $tmaBootstrapperExitCode = $LASTEXITCODE
-                        if ($tmaBootstrapperExitCode -ne 0) {
-                            Write-Host -ForegroundColor Yellow "Teams Meeting Add-in bootstrapper returned exit code $tmaBootstrapperExitCode; continuing with the bundled MSI."
-                        }
-                    }
-                    $TeamsPackageFolder = Get-ChildItem -LiteralPath 'C:\Program Files\WindowsApps' -Directory -Filter 'MSTeams*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                    $TeamsPackageFolder = Get-AppxPackage -AllUsers -Name MSTeams -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Architecture.ToString() -eq $MSTeamsNewArchitectureClear -and [version]$_.Version -ge [version]$Version } |
+                        Sort-Object { [version]$_.Version } -Descending |
+                        Select-Object -First 1
                     $TeamsAddinMsiName = if ($MSTeamsNewArchitectureClear -eq 'x86') { 'MicrosoftTeamsMeetingAddinInstallerx86.msi' } else { 'MicrosoftTeamsMeetingAddinInstaller.msi' }
-                    $TeamsAddinMsi = if ($TeamsPackageFolder) { Join-Path $TeamsPackageFolder.FullName $TeamsAddinMsiName }
+                    $TeamsAddinMsi = if ($TeamsPackageFolder -and $TeamsPackageFolder.InstallLocation) { Join-Path $TeamsPackageFolder.InstallLocation $TeamsAddinMsiName }
                     if (-not $TeamsAddinMsi -or -not (Test-Path -LiteralPath $TeamsAddinMsi -PathType Leaf)) { throw "Bundled Teams Meeting Add-in MSI '$TeamsAddinMsiName' was not found in the installed Teams package." }
                     $TeamsAddinPublisher = Get-AppLockerFileInformation -Path $TeamsAddinMsi -ErrorAction Stop | Select-Object -ExpandProperty Publisher
                     $TeamsAddinVersion = [string]$TeamsAddinPublisher.BinaryVersion
@@ -24545,7 +24533,7 @@ If ($Install -eq "1") {
                     $appX86DLL = Get-ChildItem -LiteralPath (Join-Path $TeamsAddinTarget 'x86') -Filter 'Microsoft.Teams.AddinLoader.dll' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
                     if (-not (Test-Path -LiteralPath $TeamsAddinTarget -PathType Container) -or (-not $appX64DLL -and -not $appX86DLL)) { throw "Teams Meeting Add-in MSI exited successfully, but the expected add-in files are missing from $TeamsAddinTarget. Verify the MSI log and TARGETDIR." }
                     if ($WhatIf -eq '0') {
-                        foreach ($dll in @($appX64DLL,$appX86DLL) | Where-Object { $_ }) {
+                        foreach ($dll in @($appX64DLL,$appX86DLL) | Where-Object { $_ -and -not $TeamsIsSystem }) {
                             $regsvr = if ($dll -like '*\x64\*') { "$env:WinDir\System32\regsvr32.exe" } else { "$env:WinDir\SysWOW64\regsvr32.exe" }
                             $registration = Start-Process -FilePath $regsvr -ArgumentList @('/s','/n','/i:user',"`"$dll`"") -Wait -PassThru -ErrorAction Stop
                             if ($registration.ExitCode -ne 0) { Write-Host -ForegroundColor Yellow "Add-in DLL registration returned exit code $($registration.ExitCode): $dll" }
